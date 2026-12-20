@@ -25,6 +25,12 @@ filter_tweets.py — Stock KOL Watch Step 3 固化脚本（framework v1.6）
   - 跳过 data.pin_tweet（置顶推常是几个月前的旧推，混进来会让"窗口未回溯"告警永远不响）
   - stderr 打印 digest 字符数与账号数，并直接给出是否外包（Step 3：≥8 个账号或 ≥25K 字符 → 派 reader）+ 每账号 in-window 计数（直接喂 Step 2 覆盖表）；
     空 dump 单列，提示查账号状态；窗口跨本地 0 点时按本地日期分列条数（拆日报用）
+  - 2026-12-20 起 twitter 上游换成 TwtAPI，返回改成扁平 results[]（snake_case 字段）：
+    读入后先过同目录 tw_compat.py 转回旧字段名（userName / createdAt / url …），
+    并剔掉混进推文列表的账号资料记录；新旧两种 dump 都能喂。
+  - [显示截断]：dump 的 meta.warnings 带 local_display_truncated（"showing 20/N fetched"）
+    = 上游这一页取到 N 条、只显示 20 条，被省掉的 N−20 条翻页也拿不回 → stderr 按账号汇总，
+    覆盖表照实写「省掉 ≤N−20 条」（整页的数，不一定都在窗口内），条数一律是下限；同一页重试多份 dump 按 next_cursor 只计一次
 
 schema 变了 → 改这个脚本，不要回退到内联重写。
 """
@@ -36,6 +42,9 @@ import time
 from datetime import datetime, timedelta, timezone
 from collections import Counter
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from tw_compat import display_truncation, is_compact, next_cursor, to_legacy_tweets_payload  # noqa: E402
 
 DT_FORMATS = (
     "%a %b %d %H:%M:%S %z %Y",       # X API classic
@@ -161,13 +170,27 @@ def dump_verbosity(data):
 def process_file(path, cutoff, seen):
     """返回 (main_author, rows, earliest_dt)；rows = [(dt, text, mark, url), ...] 时间正序。
     读不了 / 没有任何推文的 dump 返回 (None, [], None)——⚠️ 三个出口必须同形，
-    否则一个空 dump（销号/封号也是 success + 空数组，N-90）就让整批脚本崩掉。
-    seen 由调用方跨文件共享——同一账号被重试/分页成多个 dump 时不重复计。"""
+    否则一个空 dump（0 条推文的页、或整页都是推荐账号资料）就让整批脚本崩掉。
+    seen 由调用方跨文件共享——同一账号被重试/分页成多个 dump 时不重复计。
+    本文件的显示截断 (显示, 上游取到) 放在 process_file.last_truncation（没有截断为 None）。"""
+    process_file.last_truncation = None
+    process_file.last_page_key = None
+    process_file.last_users_only = False
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as e:
         print(f"  !! {path}: {e}", file=sys.stderr)
         return None, [], None
+    process_file.last_truncation = display_truncation(data)
+    # 页键：同一页重试多次 dump 出来时，丢条数只算一次（next_cursor 相同 = 同一页）
+    process_file.last_page_key = next_cursor(data)
+    if is_compact(data):
+        recs = data.get("results") or []
+        process_file.last_users_only = bool(recs) and not any(
+            isinstance(x, dict) and "text" in x for x in recs)
+        # 2026-12-20 起的新格式（扁平 results[]）→ 转成旧 results[0].data.tweets 结构，meta 原样保留；
+        # 账号资料记录（没有 text）在这一步被剔掉
+        data = to_legacy_tweets_payload(data)
     verb = dump_verbosity(data)
     cap = CAPS.get(verb)
     tweets = []
@@ -228,11 +251,23 @@ def main():
     by_day = {}           # 本地日期 → {主账号: 条数}（跨本地 0 点时按它拆日报）
     empty = []            # 读不了 / 没有任何推文的 dump
     not_detail = set()    # dump 回显的 verbosity 不是 detail 的主账号（正文截在 600 字，要重拉）
+    dropped = {}          # 主账号 → [(显示, 上游取到), ...]：每页被上游显示截断省掉的条数（翻页拿不回）
+    seen_pages = set()    # 已计过丢条数的页（按 next_cursor），同一页重试多份 dump 不重复计
+    users_only = []       # 整页只有推荐账号资料、0 条推文的 dump（不是空号，是被挤掉了）
     for f in args.files:
         main_author, rows, first_dt = process_file(f, cutoff, seen)
+        trunc = getattr(process_file, "last_truncation", None)
+        pkey = getattr(process_file, "last_page_key", None)
         if main_author is None:
-            empty.append(Path(f).name)
+            if getattr(process_file, "last_users_only", False):
+                users_only.append((Path(f).name, trunc))
+            else:
+                empty.append(Path(f).name)
             continue
+        if trunc and trunc[1] > trunc[0] and not (pkey and pkey in seen_pages):
+            dropped.setdefault(main_author, []).append(trunc)
+            if pkey:
+                seen_pages.add(pkey)
         if getattr(process_file, "last_verbosity", None) not in (None, "detail"):
             not_detail.add(main_author)
         if first_dt and (main_author not in earliest or first_dt < earliest[main_author]):
@@ -263,7 +298,9 @@ def main():
     print("--- in-window counts（喂覆盖表）---", file=sys.stderr)
     for name, n in sorted(summary, key=lambda x: -x[1]):
         t = truncated.get(name, 0)
-        print(f"  {name}: {n}" + (f"（其中 {t} 条 ⚠️截断）" if t else ""), file=sys.stderr)
+        lost = sum(m - s for s, m in dropped.get(name, []))
+        print(f"  {name}: {'≥' if lost else ''}{n}" + (f"（其中 {t} 条 ⚠️截断）" if t else "")
+              + (f"（⚠️ 上游显示截断，省掉 ≤{lost} 条未补）" if lost else ""), file=sys.stderr)
     if len(by_day) > 1:
         print("\n📅 本批跨本地 0 点 —— 按推文本地日期拆进各自日期的日报（SKILL「时间窗口」）：", file=sys.stderr)
         for day in sorted(by_day):
@@ -271,22 +308,37 @@ def main():
             print(f"  {day}: {sum(by_day[day].values())} 条（{acc}）", file=sys.stderr)
     if empty:
         print("\n⚪ 空 / 读不了的 dump：" + "、".join(empty) +
-              "\n  → 按调用顺序对出是哪个账号。销号 / 封号也返回 success + 空数组（N-90），"
-              "覆盖表别直接标 ⚪，先用 user_info 查账号状态", file=sys.stderr)
+              "\n  → 按调用顺序对出是哪个账号。0 条推文不等于近况为空：覆盖表别直接标 ⚪，"
+              "先用 user_info 查账号状态（results[0] 没有 id = 不存在或封号，N-90）", file=sys.stderr)
+    if users_only:
+        print("\n🧩 整页只有推荐账号资料、0 条推文的 dump（推文被挤掉了，不是空号，别按 N-90 查封号）：", file=sys.stderr)
+        for name, tr in users_only:
+            extra = f"，上游本页 {tr[1]} 条只显示 {tr[0]} 条" if tr and tr[1] > tr[0] else ""
+            print(f"  {name}{extra} → 按调用顺序对出账号，翻下一页继续拉；覆盖表写下限", file=sys.stderr)
     if not_detail:
         print("\n✂️ 这些账号的 dump 不是 verbosity=\"detail\"（正文截在 600 字）→ 加 detail 重拉："
               + "、".join(f"@{a}" for a in sorted(not_detail)), file=sys.stderr)
     if any(truncated.values()):
         print("\n✂️ 有本人正文被截断的推文（标 [⚠️截断]）：已是 detail 的 = 2000 字上限，关键数字回原推 URL 核对；"
               "[⚠️被引原文截断] 只是被引 / 被转的原文不全，本人正文是全的，不用重拉", file=sys.stderr)
+    if dropped:
+        print("\n🕳️ 上游显示截断（每页只显示 20 条，其余丢弃，下一页游标也拿不回）——"
+              "覆盖表照实写「⚠️ 上游显示截断，省掉 ≤N 条」，条数写下限，不许写「该时段没发」，不用重拉。"
+              "N 是整页省掉的数，不一定都在窗口内，也可能含推荐账号资料：",
+              file=sys.stderr)
+        for name in sorted(dropped):
+            pages = "、".join(f"{s}/{m}" for s, m in dropped[name])
+            lost = sum(m - s for s, m in dropped[name])
+            print(f"  @{name}: {len(dropped[name])} 页（{pages}）共省掉 ≤{lost} 条", file=sys.stderr)
     warns = sorted((n, d) for n, d in earliest.items() if d > cutoff)
     if warns:
         print("\n🚨 窗口未回溯到 cutoff —— 这些账号有推文被静默漏掉，必须翻页补拉"
               f"（cutoff={cutoff.strftime('%Y-%m-%dT%H:%M:%SZ')}）：", file=sys.stderr)
         for name, first_dt in warns:
             print(f"  ⚠️ @{name}: 已拉到的最早一条 {first_dt.strftime('%Y-%m-%dT%H:%M:%SZ')} 仍晚于 cutoff"
-                  f" → 用 next_cursor 再拉一页，连同已有 dump 一起重跑本脚本"
-                  f"（翻页返回空数组 = 已到底，这条告警可忽略；N-91：has_next_page 不可信）", file=sys.stderr)
+                  f" → 用 meta.filters_applied.next_cursor 同一 user_id 再拉一页，连同已有 dump 一起重跑本脚本"
+                  f"（翻页返回空数组 = 已到底，这条告警可忽略；N-91：has_next_page 不可信。"
+                  f"翻页只把窗口往前推，被显示截断省掉的那些仍补不回）", file=sys.stderr)
 
 
 if __name__ == "__main__":

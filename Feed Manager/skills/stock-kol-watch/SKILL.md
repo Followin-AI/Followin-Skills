@@ -154,19 +154,23 @@ grep -nE "回顾（[0-9]{4}-[0-9]{2}-[0-9]{2} prompt）" "$VAULT/Decisions-Journ
 ### Step 2 — 并行拉取（整个 roster）
 
 ```
-mcp__followin__twitter(action="user_tweets", user_name="<handle>", include_replies=false, verbosity="detail")
+mcp__followin__twitter(action="user_tweets", user_id="<user_id>", include_replies=false, verbosity="detail")
 ```
+
+⚠️ **`user_tweets` 只认 `user_id`**（2026-12-20 起，twitter 上游换成 TwtAPI）：传 `user_name` 直接报 `user_id is required for action "user_tweets"`。roster 里每个账号的 `user_id` 只查一次：`mcp__followin__twitter(action="username_to_user_id", user_name="<handle>")` → `results[0].user_id`（或 `user_info` 的 `results[0].id`，顺带确认账号状态），写回 roster 的 `user_id` 列，以后直接用；id 不随改名变化。查不到 id（`user_info` 的 `results[0]` 没有 `id`）= 账号不存在 / 封号，覆盖表标 ❌ 并写明原因。
+⚠️ **返回格式也变了**：`results` 直接是记录列表（字段是 `created_at` / `author.screen_name` / `favorite_count` 这类 snake_case），里面还**夹着账号资料记录**（没有正文，实测一页 20 个位置里多达 10 个）。不要自己读 JSON——一律交给 Step 3 脚本，它会转换格式并剔掉这些记录。
 
 ⚠️ **`verbosity="detail"` 必传**（2026-10-08 实测）：不传默认 `standard`，**推文正文截在 600 字**——某宏观账号 20 条里 8 条停在 600 字、话说一半（同一条 detail 下 1045 / 1359 / 1753 字）。`detail` 上限 2000 字，仍可能截；被截的推文带 `content_truncated: true`（嵌套的被引原文被截也会让外层带这个标），Step 3 脚本会标 `[⚠️截断]`。detail 下仍截断的，关键数字回原推 URL 核对。（2026-10-08 正式端实测：接受 `verbosity="detail"`，返回 `meta.verbosity:"detail"`，5 个账号单页 9.1–15.1 万字符；29 条窗口内推文只有 1 条本人正文停在 2000 字。若你的端点报 `unexpected additional properties ["verbosity"]`，说明它还没这个参数，去掉重拉，并用 Step 3 的截断计数确认正文没被截。）
 
-全部账号**并行调用**。返回 JSON 常超 token 限制被落盘到 tool-results（实测每页 9-17 万字符）——正常现象，不要重试；3 个以下账号失败 → 只重试这几个。**没被落盘、结果直接显示在对话里的**（体积小 = 近况很少或空数组）喂不进 Step 3 脚本，在覆盖表手工标，别为了喂脚本去手抄 JSON；空数组先按 N-90 查账号状态（销号 / 封号也返回 success + 空数组）。
+全部账号**并行调用**；3 个以下账号失败 → 只重试这几个。旧上游每页 9-17 万字符，返回常超 token 限制被落盘到 tool-results，Step 3 脚本直接读那些文件。🔴 **2026-12-20 换上游后一页只有约 2–3 万字符，多半直接显示在对话里、不再落盘**（还没在真实批次里确认阈值，第一批先看 tool-results 目录里有没有新文件）。不落盘时 Step 3 脚本拿不到输入，推荐账号对象不会被剔、丢条数也不会被汇总，所以：派子 Agent 按账号拉取，每拉一页就用 Write 把返回的 JSON **原样**存成 `/tmp/kol-dump/<handle>-p<页号>.json`，只回报文件路径，主进程把这些文件喂给 Step 3。拉到 0 条推文时先按 N-90 用 `user_info` 查账号状态（`results[0]` 没有 `id` = 不存在或封号）。
 ⚠️ **配额意识**：`twitter` 调用有月度配额（返回的 `meta.quota` 里有 `used/limit/remaining`，实测某账户 limit=2500）。`metrics` 与 `signal` 另有一个共用的月度池（2026-10-08 在 followdao-test 实测 limit=5000，两者 `used` 连续累加；同日正式端某账户 `twitter` limit=10000、`metrics` limit=999,999,999——额度随账户不同，以返回的 `meta.quota` 为准），**按调用计、不按标的计**——一次 ≤5 个标的的报价只扣 1。每批 twitter 消耗 ≈ roster 数 + 翻页数，`remaining` 低于当月预估用量时提醒用户，别默默烧完。
 **P2**：所有账号统一 `include_replies=false`，A+ 也不例外。2026-10-08 实测带回复拉某 A+ 账号：20 条里 7 条是回复，几乎都是 "lol" / "👏" 一类寒暄，还占掉翻页名额。想看某条推下面的反方回复 → 对那一条单独 `tweet_replies`，不在全量拉取里带。
 
-⚠️ **P2.5 — 一次调用只返一页（实测 20 条），必须处理翻页**：高产账号或宽窗口（断档补拉）时，这 20 条**盖不住整个窗口**，剩下的会被**静默漏掉**——覆盖表照样显示"✅ 已拉 N 条"，看不出缺口。
+⚠️ **P2.5 — 一次调用只返一页（最多显示 20 条），必须处理翻页**：高产账号或宽窗口（断档补拉）时，这 20 条**盖不住整个窗口**，剩下的会被**静默漏掉**——覆盖表照样显示"✅ 已拉 N 条"，看不出缺口。
 - Step 3 的脚本会机械检测并告警（"本页最早一条仍晚于 cutoff"）。
-- 见到告警 → 对该账号用返回里的 `results[0].next_cursor` 再拉一页，直到最早一条早于 cutoff 或翻到空页（`has_next_page` 不可信，以空页为准，N-91），把多页 dump 一起喂给脚本（跨文件自动去重）。
+- 见到告警 → 对该账号用同一 `user_id` 加返回里的 `meta.filters_applied.next_cursor`（填进 `cursor`）再拉一页，直到最早一条早于 cutoff 或翻到空页（`has_next_page` 不可信，以空页为准，N-91），把多页 dump 一起喂给脚本（跨文件自动去重）。
 - **这条不能省**：账号级覆盖门禁保证"每个账号都拉了"，保证不了"每个账号的窗口都拉全了"。
+- 🕳️ **翻页也拉不全（2026-12-20 起）**：上游一页取 N 条（实测 28~41，不固定）、只显示 20 条，`meta.warnings` 写 `showing 20/N fetched records`——被省掉的 N−20 条**下一页拿不回**（实测马斯克第 1、2 页之间约 10 条推文丢了）。这是上游缺陷，客户端补不回：Step 3 脚本会按账号汇总"省掉 ≤N 条"（同一页重试多份 dump 只计一次；N 是整页省掉的数，不一定都在窗口内），覆盖表照实写成 `@x ✅≥9(干4) ⚠️上游显示截断，省掉 ≤10 条`，**不许写"该时段没发"，也不用重拉**。条数、发帖频率一律按下限理解。
 
 #### 🚪 拉取覆盖门禁（⚠️ 强制）
 
@@ -175,7 +179,7 @@ mcp__followin__twitter(action="user_tweets", user_name="<handle>", include_repli
 - **默认拉满整个 roster**，除非用户明确说"只看 X"。
 - 列**覆盖表**，每个账号显式标 ✅ 已拉 / ⚪ 已拉无信号 / ❌ 拉取失败，**不许有账号缺席**。⚪ = 拉取成功但窗口内 0 条、或窗口内全部判为跳过（段子 / 纯 RT / 无关）；有 ≥1 条干货才标 ✅，逐账号清单里 ✅ 后写"条数(干货数)"，如 `@x ✅9(干4)`——只写条数会让"全是段子"的账号也算有货。A+ 账号漏拉零容忍。日报收尾门禁段写成一行 `- 账号覆盖：N/M（✅a ⚪b ❌c）—— <逐账号清单>`（M = roster 数，N = 拉到的 = a+b，a+b+c = M）——hook 会核这道算术。
 - **来源可追溯**：引用某账号 = 本次必须有实际 `user_tweets` 调用；用户手动喂的标 `[用户提供，非当日拉取]`。
-- ⚠️ **search ≠ 拉取**：`twitter search` 只作补充，绝不替代 user_tweets 全量（`$cashtag` 检索对不带 $ 标签的中文 KOL 系统性失效）。
+- ⚠️ **search ≠ 拉取**：`twitter search` 只作补充，绝不替代 user_tweets 全量（`$cashtag` 检索对不带 $ 标签的中文 KOL 系统性失效）。2026-12-20 起 `twitter search` 频繁报 `twtapi error (code 502/50201)`，同一天里纯关键词和 `from:` 都出现过时好时坏（caveats N-89）：失败重试一次，仍失败就当这一路没跑，不当 0 条。
 - 认知冲突对必须成对拉。
 
 ### Step 3 — 过滤时间窗口（固化脚本，禁内联重写）
@@ -185,7 +189,7 @@ python3 ~/.claude/skills/stock-kol-watch/scripts/filter_tweets.py \
     --cutoff <last_cutoff_utc> --out /tmp/digest_<日期批次>.txt <dump 文件...>
 ```
 
-脚本递归找 tweet 对象（跳过置顶推 `pin_tweet`）→ 按 `author.userName` 多数票识别主账号 → 过滤去重（**跨文件共享**，同账号被重试成两个 dump 不会重复）→ 每条带 UTC+本地双时戳 + `[RT]/[QT]/[reply]/[⚠️截断]` 标记 + URL → stderr 输出 digest 字符数 + 每账号计数（直接喂覆盖表）+ 空 dump 清单。
+脚本先用同目录的 `tw_compat.py` 把新格式（2026-12-20 起的扁平 `results[]`）转回旧字段名并剔掉账号资料记录 → 递归找 tweet 对象（跳过置顶推 `pin_tweet`）→ 按 `author.userName` 多数票识别主账号 → 过滤去重（**跨文件共享**，同账号被重试成两个 dump 不会重复）→ 每条带 UTC+本地双时戳 + `[RT]/[QT]/[reply]/[⚠️截断]` 标记 + URL → stderr 输出 digest 字符数 + 每账号计数（直接喂覆盖表；有显示截断的写成 `≥N` 并附"省掉 ≤M 条"）+ 空 dump 清单。
 - **`[⚠️截断]` 的推文不是全文**：引用它的数字前先确认那段没被截掉。脚本按 dump 回显的 `meta.verbosity` 判断：不是 detail 的账号会被点名要求重拉；已是 detail 的 = 2000 字上限，回原推 URL 核对。
 - **`[⚠️被引原文截断]`**：外层也带截断标，但其实是被引 / 被转的原文被截，本人正文是全的（2026-10-08 实测 4 例），不用重拉。
 - 第二时戳默认用**本机时区**；跑在别的时区（如服务器 UTC）想要固定口径 → 加 `--tz-offset 8 --tz-label SGT`。

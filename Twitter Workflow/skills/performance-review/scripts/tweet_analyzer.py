@@ -5,7 +5,8 @@
 
 支持的输入格式：
 1. api    —— Twitter API v2 JSON 导出（public_metrics.snake_case）**或** Followin MCP
-             user_tweets 导出（顶层 camelCase viewCount/likeCount + results 外层）——两种都认
+             user_tweets 导出（results 外层；2026-12-20 起顶层 snake_case favorite_count /
+             view_count(字符串)，更早的导出是 camelCase likeCount/viewCount）——都认
 2. archive —— Twitter 官方数据归档 (tweets.js)，无 views → 退化为绝对互动数
 3. csv    —— 手动整理
 
@@ -19,6 +20,7 @@ import json
 import csv
 import sys
 import argparse
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
@@ -27,7 +29,8 @@ def _pick(item, metrics, *names):
     """两种命名都认，防静默降级。
 
     Twitter API v2 导出：public_metrics.{like_count,impression_count,...}（snake_case，嵌套）。
-    Followin MCP / twitterapi.io：{likeCount,viewCount,...}（camelCase，顶层）。
+    Followin MCP 12-20 起（TwtAPI）：{favorite_count,view_count:"53217",...}（snake_case，顶层，view_count 是字符串）。
+    Followin MCP 12-19 以前（twitterapi.io）：{likeCount,viewCount,...}（camelCase，顶层）。
     只认一种的话，喂另一种数据 → 全读成 0 → viewCount 明明在却静默降级成绝对互动数排序
     （SKILL 推荐用本脚本"首次建库"，而建库数据大概率来自 MCP，正好踩这个坑）。
     """
@@ -43,7 +46,7 @@ def _pick(item, metrics, *names):
     return 0
 
 
-def load_api_json(filepath):
+def load_api_json(filepath, user_id=None):
     """加载推文 JSON —— 兼容 Twitter API v2 与 Followin MCP 两种字段命名"""
     with open(filepath, 'r', encoding='utf-8') as f:
         data = json.load(f)
@@ -51,7 +54,10 @@ def load_api_json(filepath):
     tweets = []
     # Followin MCP 外层是 results[i].data.tweets[]；Twitter API v2 是 data[]
     # 多页合并成 results 数组时要逐页读——只读 results[0] 会静默丢掉第 2 页起的全部推文
-    # 另一种：results 直接就是推文数组（list_timeline 实测如此）——按页读会静默得 0 条，要单独认
+    # 另一种：results 直接就是推文数组（12-20 起 MCP 所有 action 都是这样）——按页读会静默得 0 条，要单独认
+    # 多页输入：几次 MCP 返回原样拼成数组 [{results:[…],meta}, …] → 展平成一个 results
+    if isinstance(data, list) and data and all(isinstance(p, dict) and 'results' in p for p in data):
+        data = {'results': [x for p in data for x in (p.get('results') or [])]}
     if isinstance(data, dict):
         r = data.get('results')
         if isinstance(r, list) and r and isinstance(r[0], dict):
@@ -65,8 +71,32 @@ def load_api_json(filepath):
         items = data
     if not isinstance(items, list):
         items = []
-    # 只认像推文的对象（有 id 或 text），别把未知结构的条目当成全 0 的推文
-    items = [t for t in items if isinstance(t, dict) and ('id' in t or 'text' in t)]
+    # 只认像推文的对象（有 text）。12-20 起 MCP user_tweets 的结果里夹着「推荐关注」用户对象
+    # （有 id、没有 text），只按 id 判会把它们当成全 0 的推文，拉低中位数
+    n_raw = len([t for t in items if isinstance(t, dict)])
+    items = [t for t in items if isinstance(t, dict) and 'text' in t]
+    if n_raw - len(items):
+        print(f"ℹ️ 剔除 {n_raw - len(items)} 个非推文记录（推荐账号对象等）", file=sys.stderr)
+    # include_replies=true 的页里还混着别人的根推（被回复的那条）：带 author 时只留目标账号。
+    # 目标账号优先用 --user-id；没传才按多数票猜，平局直接报错（回复密集时多数票会选到别人）
+    authors = [str((t.get('author') or {}).get('id', '')) for t in items if t.get('author')]
+    if authors:
+        if user_id:
+            main_author = str(user_id)
+        else:
+            ranked = Counter(authors).most_common(2)
+            if len(ranked) > 1 and ranked[0][1] == ranked[1][1]:
+                sys.exit(f"❌ 无法判断哪个是你的账号（作者 {ranked[0][0]} 与 {ranked[1][0]} 条数相同）"
+                         f"——请加 --user-id <你的数字 id>（user_info 的 results[0].id）")
+            main_author = ranked[0][0]
+            if len(ranked) > 1:
+                print(f"⚠️ 未传 --user-id，按多数票认定主账号 id={main_author}；回复多时可能认错，建议显式传",
+                      file=sys.stderr)
+        others = [t for t in items if t.get('author') and str(t['author'].get('id', '')) != main_author]
+        if others:
+            items = [t for t in items if not t.get('author') or str(t['author'].get('id', '')) == main_author]
+            print(f"ℹ️ 剔除 {len(others)} 条其他作者的推文（多为被回复的根推），主账号 id={main_author}",
+                  file=sys.stderr)
     if not items:
         print(f"⚠️ 警告：从 {filepath} 解析出 0 条推文——请确认输入格式"
               f"（支持 results[i].data.tweets[] / results 直接是推文数组 / data[] / 顶层数组）",
@@ -78,16 +108,18 @@ def load_api_json(filepath):
             'id': item.get('id', ''),
             'text': item.get('text', ''),
             'created_at': item.get('created_at') or item.get('createdAt', ''),
-            'likes': _pick(item, metrics, 'like_count', 'likeCount'),
+            # 点赞：v2 叫 like_count，MCP 12-20 起叫 favorite_count，更早叫 likeCount
+            'likes': _pick(item, metrics, 'like_count', 'favorite_count', 'likeCount'),
             'retweets': _pick(item, metrics, 'retweet_count', 'retweetCount'),
             'replies': _pick(item, metrics, 'reply_count', 'replyCount'),
             'quotes': _pick(item, metrics, 'quote_count', 'quoteCount'),
-            # impressions 默认 0（默认 1 会算出 16200% 并标成互动率）；MCP 叫 viewCount
-            'impressions': _pick(item, metrics, 'impression_count', 'viewCount'),
+            # impressions 默认 0（默认 1 会算出 16200% 并标成互动率）；MCP 叫 view_count（字符串）/ 旧 viewCount
+            'impressions': _pick(item, metrics, 'impression_count', 'view_count', 'viewCount'),
             'retweeted_tweet': item.get('retweeted_tweet'),  # 非空 = 转推（结构判据，比 text 前缀稳）
-            # reply 判据用 isReply / inReplyToId，不用 inReplyToUserId（31% 真 reply 上为 null，N-58）
-            'is_reply': bool(item.get('isReply') or item.get('inReplyToId')
-                             or item.get('in_reply_to_user_id')),
+            # reply 判据：MCP 12-20 起是 in_reply_to_status_id；旧导出 isReply / inReplyToId；
+            # 不用 inReplyToUserId（旧上游 31% 真 reply 上为 null，N-58）
+            'is_reply': bool(item.get('in_reply_to_status_id') or item.get('isReply')
+                             or item.get('inReplyToId') or item.get('in_reply_to_user_id')),
         })
     return tweets
 
@@ -353,6 +385,8 @@ def main():
     parser.add_argument('--input', '-i', required=True, help='输入文件路径')
     parser.add_argument('--format', '-f', choices=['api', 'archive', 'csv'], default='api', help='输入文件格式')
     parser.add_argument('--output', '-o', help='输出报告路径（.md）')
+    parser.add_argument('--user-id', help='你的数字 user_id（user_info 的 results[0].id）。'
+                        'api 格式下只保留这个作者的推文；不传则按多数票猜，平局报错')
 
     args = parser.parse_args()
 
@@ -363,7 +397,8 @@ def main():
     }
 
     print(f"加载数据：{args.input}（格式：{args.format}）")
-    tweets = loaders[args.format](args.input)
+    tweets = (load_api_json(args.input, args.user_id) if args.format == 'api'
+              else loaders[args.format](args.input))
     print(f"加载了 {len(tweets)} 条推文")
 
     # 统一在这里剔转推——放在 loader 里就要写三遍，漏一个格式就前功尽弃

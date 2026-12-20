@@ -87,7 +87,7 @@ Skill 采用 Claude Code 的 slash-command 格式（YAML frontmatter + Markdown 
 | **`metrics`** | 实时行情与报价（加密 / 美股 / ETF / 全球指数 / 外汇 / 大宗）、历史 OHLCV、技术指标、FRED 宏观指标、经济日历、美股基本面（三表 / 估值 / 同行 / 分析师评级 / Beat-Miss / EPS 预期），以及**结构化券商研报**（报告卡 / 目标价 / thesis / catalysts / caveats）|
 | **`news`** | 四源聚合 —— `media` / `twitter` / `telegram` / `research`，含 trending 模式、多语言原文、100+ 加密 TG 频道自动归入 10 类主题 |
 | **`signal`** | KOL 喊单、顶级交易员与鲸鱼持仓、内部人交易（Form 4 + 参议院 + 众议院）、13F 机构持仓 |
-| **`twitter`** | 高级搜索、用户档案与时间线、互关验证、完整线程上下文、地区热门趋势 |
+| **`twitter`** | 搜索、用户档案与时间线（按用户 ID）、粉丝 / 关注列表、推文回复与对话上下文、List / 社区时间线、地区热门趋势 |
 | **`subscription`** | KOL 喊单标的的关注收件箱 —— 订阅 / 列表 / 未读查询（拉取式，无服务端推送）|
 
 **几条关键约定**：
