@@ -6,7 +6,7 @@
 
 ## 怎么建这份名单
 
-**方法 1（推荐，数据驱动）**：让 Claude 拉你自己的历史推文（`twitter(action="user_tweets", user_name="你的用户名", include_replies=true)` + cursor 翻页），统计 `inReplyToUsername` 分布——**你实际互动最多的账号就是 Tier 1 的天然候选**，比凭印象列名单准。
+**方法 1（推荐，数据驱动）**：让 Claude 拉你自己的历史推文（先 `twitter(action="user_info", user_name="你的用户名")` 拿 `id`，再 `twitter(action="user_tweets", user_id="<id>", include_replies=true)` + cursor 翻页），只留 `author.id` 是你自己、`in_reply_to_status_id` 非空的回复，把这些回复的 id 每 20 个一批丢给 `tweets_by_ids`，统计返回里 `in_reply_to_screen_name` 的分布（`user_tweets` 本身不带被回复人的名字）——**你实际互动最多的账号就是 Tier 1 的天然候选**，比凭印象列名单准。
 **方法 2**：手动填。
 
 ---
@@ -70,4 +70,4 @@ Q3 粉丝量够大（一般 ≥30K）且话题领域与你的定位有交集？
 - [ ] 每周：Tier 1 是否人人都互动过
 - [ ] 每月：Tier 2 → Tier 1 升级评估
 - [ ] 每月：从最近的热点扫描里补 1–2 个 Tier 3 新目标
-- [ ] 每季度：清理停更/改名/取关的账号（`twitter(action="user_info")` 查不到，或最新推距今 >30 天 = 存活性存疑，先人工核实再删）
+- [ ] 每季度：清理停更/改名/取关的账号（`twitter(action="user_info")` 的结果里没有 `id`，或最新推距今 >30 天 = 存活性存疑，先人工核实再删）

@@ -87,7 +87,7 @@ Skills are written in Claude Code's slash-command format (YAML frontmatter + Mar
 | **`metrics`** | Prices & quotes (crypto / US equities / ETFs / indices / FX / commodities), OHLCV history, technical indicators, FRED macro series, economic calendar, US-stock fundamentals (financials, valuation, peers, analyst ratings, Beat/Miss, EPS estimates), and **structured broker research reports** (report cards, target prices, thesis / catalysts / caveats) |
 | **`news`** | Four-source aggregation — `media` / `twitter` / `telegram` / `research` — with trending mode, multi-language originals, and 100+ crypto TG channels auto-classified into 10 topic buckets |
 | **`signal`** | KOL calls, top-trader & whale positions, insider trading (Form 4 + Senate + House), 13F institutional holdings |
-| **`twitter`** | Advanced search, user profiles & timelines, follow-graph checks, full thread context, regional trends |
+| **`twitter`** | Search, user profiles & timelines (by user ID), followers / followings, tweet replies & conversation context, list & community timelines, regional trends |
 | **`subscription`** | Watchlist inbox for KOL-call symbols — subscribe, list, check unread (pull-based; no server push) |
 
 **Conventions that matter:**

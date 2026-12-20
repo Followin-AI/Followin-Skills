@@ -31,21 +31,21 @@ description: "Twitter 互动运营 — Outbound 抢热评换曝光 + Inbound 评
 
 | 用途 | 调用写法 |
 |---|---|
-| 某账号最新推文 | `twitter(action="user_tweets", user_name="X", include_replies=false)`。🔴 **含转推**（`include_replies=false` 只滤回复）：转推的 `createdAt` 是转发时刻、互动数却是原推的——实测自转推把 14h 前的旧帖伪装成 2.2h 的新帖、互动 102 照样过闸。筛选前剔 `retweeted_tweet` 非空；要评就去原推，窗口按 `retweeted_tweet.createdAt` 算 |
-| 话题下高互动推文 | `twitter(action="search", query="关键词", query_type="Top")`。⚠️ Top 会混进旧帖和抽奖帖：返回后按 `createdAt` 裁到本次窗口，并剔抽奖 / giveaway 类帖（转发抽奖、送币、airdrop 领取这类）再挑 |
-| 按作者搜 | `twitter(action="search", query="from:X")`（高频号翻页翻不到窗口起点时用）。⚠️ `time_range` 被静默无视（10-09 实测传 `7d` 返回 16 天前的帖），窗口按 `createdAt` 自己裁；结果不含转推、含回复 |
-| 拉自己推文的评论 | `twitter(action="tweet_replies", tweet_id="...")`；`tweet_replies_v2` 是另一口径备选。🔴 **返回里会混入根推自身**（同 id、`isReply=false`）——按 `isReply` 或 id 剔掉，否则把原推算进评论、虚增计数；还会混楼中楼——只保留 `inReplyToId` 等于原推 `tweet_id` 的直接回复 |
-| 被 @ / 被提及 | `twitter(action="user_mentions", user_name="你的用户名")` |
-| 评论者/KOL 影响力 | `twitter(action="user_info", user_name="X")`；批量用 `batch_user_info`，参数是 **`user_ids`（逗号分隔的数字 ID，不是用户名）** |
+| 某账号最新推文 | 两步：`twitter(action="user_info", user_name="X")` 取 `results[0].id`（id 不变，存进名单缓存），再 `twitter(action="user_tweets", user_id="<id>", include_replies=false)`——`user_tweets` 传 `user_name` 会直接报错（N-196①）。🔴 **结果里夹着「推荐关注」账号对象**（没有 `text`），只留有 `text` 和 `author` 的记录（N-197②）。🔴 **含转推**（`include_replies=false` 只滤回复）：转推的 `created_at` 是转发时刻、互动数却是原推的——实测自转推把 14h 前的旧帖伪装成 2.2h 的新帖、互动 102 照样过闸。筛选前剔 `retweeted_tweet` 非空；要评就去原推，窗口按 `retweeted_tweet.created_at` 算 |
+| 话题下高互动推文 | `twitter(action="search", query="关键词", query_type="Top")`。⚠️ Top 会混进旧帖和抽奖帖：返回后按 `created_at` 裁到本次窗口（`search` 已没有 `time_range` 参数），并剔抽奖 / 广告推 / giveaway 类帖（转发抽奖、送币、airdrop 领取这类）再挑 |
+| 按作者搜 | `twitter(action="search", query="from:X")`，只作补充。⚠️ 12-20 起 `search` 时常报 `twtapi error (code 502/50201)`，挂在哪类查询上会变（N-89）：失败重试一次，仍失败就记「这一路没跑」，不当 0 条；按作者拉以上面的 `user_tweets` 为准。没有 `time_range` 参数，窗口按 `created_at` 自己裁 |
+| 拉自己推文的评论 | `twitter(action="tweet_replies", tweet_id="...")`；`tweet_replies_v2` 是另一口径备选。🔴 **返回里会混入根推自身和广告推**——只保留 `in_reply_to_status_id` 等于原推 `tweet_id` 的直接回复（这一步同时剔掉根推、广告和楼中楼），否则虚增计数。🔴 上游一页四十多条只显示 20 条，其余翻页找不回（N-197），评论数按下限写 |
+| 被 @ / 被提及 | `user_mentions` 已删（N-196④）。替代：`twitter(action="search", query="@你的用户名", query_type="Latest")`（同样可能 502，处理同上）；返回记录缺 `text` / `created_at` 时用 `tweets_by_ids` 回查（一次最多 20 个）；自家推文下的提及直接看 `tweet_replies` |
+| 评论者/KOL 影响力 | 评论记录自带 `author.followers_count`，够用就不再查；要更多资料用 `twitter(action="user_info", user_name="X")` 或 `user_by_id`。`batch_user_info` 已删，只能逐个查、每个扣 1 次额度 |
 | 推文最新互动数 | `twitter(action="tweets_by_ids", tweet_ids="id1,id2")` |
-| 关系与圈子 | `twitter(action="followers" / "followings" / "check_follow", user_name="X")` — 看对方最近在聊什么找切入点、看共同关注识别圈子 |
+| 关系与圈子 | `twitter(action="followers" / "followings", user_name="X")` — 看共同关注识别圈子。`check_follow` 已删，判「谁关注了谁」只能翻 followings（一页 20 个，大号翻不完）|
 | 评论要引的数据 | 价格 `metrics(keywords=["BTC"], query="行情", asset_type="crypto")` · 宏观 `metrics(keywords=["CPIAUCSL"], categories=["macro"])` · 链上快讯 `news(query="…")` · KOL 喊单 `signal(categories=["kol_call"], query="consensus")` · 交易员持仓 `signal(categories=["trader_position"], keywords=["BTC"])` |
 
 📌 **入参分工（2026-10-01 实测）**：标的放 `keywords` 数组、意图词放 `query`、类别放 `categories`。`asset_type` 必须显式——实测 `query="BTC price"` 不带 asset_type 会同时返回比特币和 Grayscale Bitcoin Mini ETF（$36.95）两行。`signal` 必须传 `categories`——实测 `signal(query="kol call trader position")` 把 "KOL" 当成 ticker、返回空。客户端不接受数组入参（报 `-32602`）时才退回 query 空格拼串。
 🚨 **并发上限**：主进程一条 message 里 followin 调用 **≤4 个**（一次发 12 个会有半数 `-32001` 超时）。
 
 ⚠️ **`search` 和评论列表单次可返数万字符，必须走 Agent 子进程**，直接调会打爆上下文。
-⚠️ **分页**：`user_tweets` / `tweet_replies` 首页只返最近约 20 条，覆盖一整天/一整周必须取 `next_cursor` 续调，直到最老一条早于窗口起点。**"他今天没发推"在翻页确认前不成立。**
+⚠️ **分页**：`user_tweets` / `tweet_replies` 每页最多显示 20 条，覆盖一整天/一整周必须取 `meta.filters_applied.next_cursor` 续调，直到最老一条早于窗口起点。🔴 **翻到窗口起点也不等于拿全**：返回带 `local_display_truncated`（"showing 20/28 fetched"）时，多出的那几条被丢了、翻页找不回（N-197）。**"他今天没发推"在翻页确认前不成立；翻完了也只能说「拉到的里面没有」。**
 
 ### Outbound 目标筛选阈值
 
@@ -118,7 +118,7 @@ description: "Twitter 互动运营 — Outbound 抢热评换曝光 + Inbound 评
 
 ## 2. Inbound（守自己评论区）
 
-🔴 **先验 `ACCOUNT` 活着**：`user_info` + `user_tweets` 交叉查（N-90）。`user_info` 返回 not found，或 `user_tweets` 返回空数组（`code:0` 照样报 success）= **账号锚定失效，停下报错**——不许往下拉评论再得出"今天评论区没事"（实测失效账号的 `user_mentions` 照样返回一条 2022 年的旧提及，看着像有数据）。
+🔴 **先验 `ACCOUNT` 活着**：`user_info` 的 `results[0]` 没有 `id`（不存在的 handle 返回 `{"data":{}}`，封号返回 `UserUnavailable` / `Suspended`），或拿 id 拉 `user_tweets` 过滤后一条推文都没有 = **账号锚定失效，停下报错**（N-90）——不许往下拉评论再得出"今天评论区没事"。
 
 ### 2.1 分级
 
@@ -180,7 +180,7 @@ description: "Twitter 互动运营 — Outbound 抢热评换曝光 + Inbound 评
 - **回复率目标按"去靶标"口径算**：评论区绝大部分是引流号时，追求"100% 回复率"没有意义。
 - 🔴 **协同刷单簇：ratio 闸抓不到，得靠内容模式**（实测新增）。真实评论区最脏的不是"被围攻的靶标推"，而是**广告刷屏簇**——7+ 账号用近乎同一模板刷无关项目。这些评论**自己没人回复、reply/like=0**，从 ratio 闸底下完整逃逸。判据改用内容：**同模板 / 同引流项目 / 短时间批量 + 蹭原推喻体硬拐到无关标的 = 协同刷单**，整簇判 D 级忽略（见 §2.1）。
 - ⛔ 本 Skill 只做优先级排序和口径修正，**不做删除/举报/拉黑**——不可逆动作交人工。
-- ⚠️ **"评论体拉不出来 = 折叠"这个推断不安全**（实测修正）：`tweet_replies` 单页约 20 条、`has_next_page` 持续供货，返回数 < `replyCount` **多半只是分页没翻完**（实测 30<58 时 `has_next_page` 仍 true）。**只有翻到 `has_next_page=false` 仍显著少于 `replyCount`，才可判折叠降权区存在**；没翻到尽头就下"折叠"结论会把普通分页误报成降权。
+- ⚠️ **"评论体拉不出来 = 折叠"这个推断不安全**（实测修正）：12-20 换上游后，`tweet_replies` 每页上游四十多条只显示 20 条，其余丢弃（N-197），所以**返回数 < `reply_count` 现在基本必然发生，不能再拿来判折叠降权**。折叠只能人工在 X 上看「显示更多回复」区确认。
 
 ---
 

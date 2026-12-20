@@ -5,6 +5,13 @@ All notable changes to Followin Skills are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Entries are dated; the 1.x version numbers below the fold belonged to the retired npm package.
 
+## 2026-12-20 — Twitter 工具换上游（TwtAPI）适配
+
+- twitterapi.io 12-19 停服，Followin MCP 的 `twitter` 12-20 起改用 TwtAPI。生产端工具描述还没更新，以实测为准：`user_tweets` 只收 `user_id`（先 `user_info` 取 id）；字段改成 snake_case（`favorite_count` / `view_count`（字符串）/ `created_at` / `in_reply_to_status_id` / `author.screen_name`），`isReply` 等旧字段不再返回；`results` 统一为记录数组、游标统一在 `meta.filters_applied`；删掉 `list_timeline`、`user_mentions`、`batch_user_info`、`check_follow` 等 10 个 action，`search` 删掉 `time_range`。caveats 新增 N-196，旧推特条目逐条补「换上游后」现状。
+- 新问题 N-197：上游一页 20~99 条、MCP 只显示 20 条，其余翻页找不回（`user_tweets` 20/28、`list_tweets` 20/99、`tweet_replies` 20/43）；`user_tweets` 结果里还夹着推荐账号对象。各 Skill 改为读 `local_display_truncated`、条数按下限写。`search` 12-20 频繁 502 且挂在哪类查询上会变，统一按「失败重试一次、仍失败记这一路没跑」处理。`article` 拿不到长文正文（N-198）。
+- 同步：Twitter Workflow（engagement / performance-review / trend-scout / competitor-watch / topic-engine / config）、Feed Manager stock-kol-watch、Crypto Watchlist、盘前追踪、README。`tweet_analyzer.py` 认新字段并剔除推荐账号和别人的根推；`filter_tweets.py` 经新增的 `tw_compat.py` 兼容新旧格式并汇总每个账号被丢的条数。`tools/sweep-check.sh` 加 (h) 条，拦旧字段名、已删 action 和 `user_tweets` 传用户名（(h) 有自己的放行词，不放宽 (a)~(g)）；新增 `--all` 扫全仓已跟踪的 .md。`tweet_analyzer.py` 新增 `--user-id`（不传时多数票平局直接报错），能读多页原样拼成的数组。`filter_tweets.py` 同一页重试多份 dump 只计一次丢条数，整页只有推荐账号的 dump 单独列出，不再误判成空号。
+- 按独立 review 补改：twitter-ops 的 `user_tweets` 示例、performance-review 的「对内 / 对外」改看线程根推作者（原判据会把在自己推下回别人的评论分进对外）、stock-kol-watch 新上游单页约 2–3 万字符多半不再落盘，改由子 Agent 把返回存成文件再喂脚本。caveats 的 N-43、N-94 移入归档。
+
 ## 2026-11-17 — 内部人两段合并补修正版规则；记录 NVDA / MU 试跑
 
 - 实时段不核修正链，同一笔的原申报和 4/A 可能一起返回，其中一行标 `include_in_effective:false`；存档段默认只留 4/A。两段版本相反（NVDA Parker 9/9），申报编号和股数都不同，去重键挡不住，会重复计数。改为只计 `include_in_effective:true` 的行，同一笔两段版本不同时以存档段为准。01 / c4 / c6 / 盘前追踪同步。

@@ -175,15 +175,15 @@ reweight = 时效×0.4 + 数据×0.3 + 争议×0.2 + 热度×0.1
 
 ## 7. 层 B 差异化严判（默认必跑 + 2h 缓存）
 
-`BENCHMARK_KOLS + BASELINE_KOLS` × `twitter(action="user_tweets")` 近 24h → 落盘 `<WORK_DIR>/topic-engine-layer-b-$DATE.json`（含 `scan_timestamp`，<2h 复用缓存）。EXPECTED_KOL 数从配置派生，**勿写死**。
+`BENCHMARK_KOLS + BASELINE_KOLS` × `twitter(action="user_tweets", user_id=…)` 近 24h（`user_tweets` 只收数字 id：名单里缓存每个 KOL 的 id，没有就先 `user_info` 取 `results[0].id`） → 落盘 `<WORK_DIR>/topic-engine-layer-b-$DATE.json`（含 `scan_timestamp`，<2h 复用缓存）。EXPECTED_KOL 数从配置派生，**勿写死**。
 
-- **必抽数**：单账号原始返回 65-172K 字符 → **Agent 子进程内立刻 jq** 抽 `text`(280字) / `userName` / `createdAt` / `viewCount`；per-account cap：媒体号 20、个人 KOL 30。子进程返回 >10K 字符 → 拒收重跑。**禁止跳过基线组省 token。**
-- **🔴 必须剔转推**：jq 抽取时剔掉转推（`include_replies=false` **只过滤回复不过滤转推**）。判据：**首选 `retweeted_tweet` 字段非空**（结构性，2026-07-30 实测确认——非转推时为 `null`，转推时含被转原文与真实作者 `retweeted_tweet.author.userName`）；该字段缺失时回退 `text` 以 `RT @` / `RT@` 开头。实测 stacy_muur 20 条里 7 条转推（35%），两个判据 7/7 重合。
+- **必抽数**：单账号原始返回旧上游 65-172K 字符、12-20 换上游后约 2–3 万字符，仍按大载荷处理 → **Agent 子进程内立刻 jq** 抽 `text`(280字) / `author.screen_name` / `created_at` / `view_count`（字符串，`tonumber`）；先丢掉没有 `text` 的记录（结果里夹着推荐账号对象，2026-12-20 起）；per-account cap：媒体号 20、个人 KOL 30。子进程返回 >10K 字符 → 拒收重跑。**禁止跳过基线组省 token。**
+- **🔴 必须剔转推**：jq 抽取时剔掉转推（`include_replies=false` **只过滤回复不过滤转推**）。判据：**首选 `retweeted_tweet` 字段非空**（结构性，2026-07-30 实测确认——非转推时为 `null`，转推时含被转原文与真实作者 `retweeted_tweet.author.screen_name`；12-20 换上游前叫 `userName`）；该字段缺失时回退 `text` 以 `RT @` / `RT@` 开头。实测 stacy_muur 20 条里 7 条转推（35%），两个判据 7/7 重合。
   **这里漏剔的后果最狠**：对标账号**转的别人的推**会被算成"标杆已发"，
   配上基线组再一命中就是 🔴 双 hit ——**"直接砍，永不豁免"**。
   于是你的选题被一条**别人的转推**砍掉，而砍的理由在输出里看起来完全成立。
   回执里加 `"retweets_dropped": <数>`，自查按它判有没有真剔。
-- **🧾 子进程回执（必做）**：主进程先生成 `SCAN_TS`（ms epoch，与 `scan_timestamp` 同值）显式传给每个层 B Agent；**每个 Agent 扫完 + jq 后用 Bash 落回执** `<WORK_DIR>/topic-engine-lb-receipt-<userName>-$DATE.json` = `{"userName":"…","raw_count":<原始推文数>,"retweets_dropped":<剔掉的转推数>,"scan_ts":<SCAN_TS>}`。自查按 `scan_ts == layer-b.scan_timestamp 且 (raw_count>0 或 scanned_empty) 且 retweets_dropped 是实数` 计 distinct KOL 数，须 ≥ EXPECTED_KOL，否则 FAIL。（只数自己写进 json 的 `scanned_kols` 长度 = 手写几个名字就能过、零真扫凭据。）
+- **🧾 子进程回执（必做）**：主进程先生成 `SCAN_TS`（ms epoch，与 `scan_timestamp` 同值）显式传给每个层 B Agent；**每个 Agent 扫完 + jq 后用 Bash 落回执** `<WORK_DIR>/topic-engine-lb-receipt-<userName>-$DATE.json` = `{"userName":"…","raw_count":<原始推文数>,"retweets_dropped":<剔掉的转推数>,"upstream_dropped":<各页 local_display_truncated 的 N−20 之和>,"scan_ts":<SCAN_TS>}`（`userName` 是回执自己的键名，值填 `author.screen_name`）。`upstream_dropped>0` 说明标杆的 24h 样本不全，🟢 独家判定要标「样本不全，可能漏命中」。自查按 `scan_ts == layer-b.scan_timestamp 且 (raw_count>0 或 scanned_empty) 且 retweets_dropped 是实数` 计 distinct KOL 数，须 ≥ EXPECTED_KOL，否则 FAIL。（只数自己写进 json 的 `scanned_kols` 长度 = 手写几个名字就能过、零真扫凭据。）
   - **`scanned_empty`**：某 KOL 近 24h 真没发推 → 回执加 `"scanned_empty": true`，区分"扫了·窗口内 0 条"（合法）与"压根没扫"（缺回执）——只看 `raw_count>0` 会把空返回误判成源挂。`layer-b.json` 必须含 ms epoch 的 `scan_timestamp`（回执绑定依赖它）。
 - **4 标签**：🟢 独家（0 命中）/ 🟡 标杆已发（可借鉴角度）/ 🟠 基线已发（需差异化）/ 🔴 双 hit（**直接砍，永不豁免**）。
   🔴 **命中判定的粒度：按「角度/标的」匹配，不按「主题」匹配**（实测：粒度直接决定砍还是留）。
@@ -226,7 +226,7 @@ reweight = 时效×0.4 + 数据×0.3 + 争议×0.2 + 热度×0.1
 | 文件 | 精确字段 |
 |---|---|
 | `topic-engine-layer-b-$DATE.json` | `scanned_kols[]`(≥EXPECTED_KOL) · `candidates_labels[]{id,label}` · `scan_timestamp`(ms epoch，回执绑定锚) |
-| `topic-engine-lb-receipt-<userName>-$DATE.json` | `{userName, raw_count, scan_ts, scanned_empty?}` 子进程真扫凭据 |
+| `topic-engine-lb-receipt-<userName>-$DATE.json` | `{userName, raw_count, retweets_dropped, upstream_dropped, scan_ts, scanned_empty?}` 子进程真扫凭据 |
 | `topic-engine-quota-$WEEK.json` | `week_published_count` · 各类型 count · `category_pct`(0-1) · `main_engine_pct`(0-1)。**跨周文件 → 持久目录** |
 | `topic-engine-top5-$DATE.json` | `top5[]{rank,id,title,content_type,pyramid_tier,layer_b_label,viral_potential,raw_score,reweight,final_score,layer_b_evidence,bonus,time_window?,angles[]}` · `angles[]{letter,pattern(整串如 "#4 历史平行线"),hook,reverse_consensus,counter_risk,closing_line,when_to_pick}` · 可选顶层 `diversity{}` `execution_order[]` `cut_candidates{}` |
 | `topic-engine-readlog-$DATE.txt` | 第零步 Read 凭证 |

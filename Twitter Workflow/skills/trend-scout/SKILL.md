@@ -97,10 +97,10 @@ NOW_MS=$(( $(date +%s) * 1000 ))
   - **产物只喂简报「资金流」区，不产候选、不做 consensus 聚合**。取两类：**大额转账**（金额 + 方向，挑 ≥$30M 或与当日候选实体相关的，佐证「解锁→交易所 = 实锤抛压」类叙事）、**清算簇**（按主流币聚合多空方向与量级，佐证多空强弱）。**剔** memecoin 喊单 / 赌球 / 与 firehose 重复的头条。
   - **`tg_category` 只当排序提示，取舍按内容判断**（N-52）：每条 TG item 带 `tg_category` ∈ {交易信号 / Meme打新 / 链上数据 / 叙事追踪 / 市场结构 / 宏观研判 / 项目研究 / 实盘跟踪}，可以先看 链上数据 / 市场结构 / 宏观研判 三类。但这个标签分错的比例高（2026-10-10 实测 15 条里 6 条和内容不符，每条都被硬塞进一个类），服务端也没有按它过滤的参数，**不要按类别直接剔除**——标成 Meme打新 / 实盘跟踪 的条目里也有大额转账和清算簇，逐条看内容再决定。
   - **只拉 1 次**：TG feed 是 bot 不是 KOL，`distinct_authors` 聚合前提不成立；多 category 路由几乎不分流（10 次 ≈ 1 次信息量）。链上突发走 §8，不靠日常 TG 兜底。
-- **CT firehose（浏览模式，仅首扫）**：`news(sources=["twitter"], asset_type="tradfi", time_range="1d", limit=20)` + **空 query**（2026-10-01 实测 `sources=["twitter"]` 可用，返回纯推特条目、按时间排，恢复「无差别浏览」）。客户端不接受数组入参时退回主题引导写法（搜索模式不传 `asset_type`，传 tradfi 召回大降，N-145）：`news(query="<当日 3-5 个宽主题词空格拼，如 semiconductor memory oil Fed earnings>", time_range="1d", limit=20)`，Twitter 条目在 `social[]`，**主题外盲区如实认**。无完整 author/viewCount → 剔个人喊单 / 引流 / 闲聊 / 纯 TA，保留基本面异动 / 产业链 / 地缘 / 高密度框架。刷新模式不启用本层。
+- **CT firehose（浏览模式，仅首扫）**：`news(sources=["twitter"], asset_type="tradfi", time_range="1d", limit=20)` + **空 query**（2026-10-01 实测 `sources=["twitter"]` 可用，返回纯推特条目、按时间排，恢复「无差别浏览」）。客户端不接受数组入参时退回主题引导写法（搜索模式不传 `asset_type`，传 tradfi 召回大降，N-145）：`news(query="<当日 3-5 个宽主题词空格拼，如 semiconductor memory oil Fed earnings>", time_range="1d", limit=20)`，Twitter 条目在 `social[]`，**主题外盲区如实认**。无完整 author/view_count → 剔个人喊单 / 引流 / 闲聊 / 纯 TA，保留基本面异动 / 产业链 / 地缘 / 高密度框架。刷新模式不启用本层。
 - 媒体频道走 web news 不走 TG；同 username 去重 ≤3 条。
 
-### 2.3 twitter（list_timeline 三栈）
+### 2.3 twitter（list_tweets 三栈）
 | List | 用途 | 模式 |
 |---|---|---|
 | `LIST_IDS.main` | 泛行业 + 宏观，BREAKING 首发地 | 首扫 + 刷新 ⚡P0 |
@@ -110,22 +110,16 @@ NOW_MS=$(( $(date +%s) * 1000 ))
 P0：**`config.md` 里已配置的每条 list 都必须成功**（失败重试 1 次，真失败简报标 ❌ 且当次刷新强制补）。配了几条查几条；**0 条配置 → 整条 list 腿跳过**，简报标「list 未配置」、自查 ②/⑪.a 记 `n/a`，**不阻塞下传**。
 - ⚠️ **已配置却扫失败 = 硬 FAIL**，这是本条规则真正要防的：源配了却静默漏扫，简报看起来正常实则缺了一整个信息面。
 - 🔴 **返回 0 条也算失败，不算"今天没人发推"**：实测**不存在 / 已私密 / 已删除 / 真的空**这四种情况
-  返回上完全一样（HTTP 200 + `results: []` + 无报错 + 照样扣 1 credit）。
+  返回上完全一样（HTTP 200 + `results` 为 `null` 或 `[]` + 无报错 + 照样扣 1 credit；12-20 起是 `null`，两种都要认）。
   已配置的 list 返回空 → 简报标 ❌ 并**显式提示「list_id 可能已私密/删除/写错，去 Twitter 上确认」**。
   用别人的 list 当数据源时这条尤其要紧——你不会收到任何通知。（所以规则约束的是「不许偷偷少扫已配置的源」，不是「必须凑满三条」。）
 
-**🚨 端点铁律**：主用 `action="list_timeline"`（**不要用 `list_tweets` 当唯一来源**——
-它静默丢纯 RT，而 KOL 转发 = 背书 = 选题线索）。
-⚠️ **但 2026-07-30 实测修正了原先的说法：两个端点都不完整、且互不包含。**
-同一 list 同一重叠窗口里，`list_tweets` 独有 5 条 reply、一个 `list_timeline` 里从未出现的成员，
-**以及一条既非 reply 也非 RT 的正常原创长推**——那不是分页空洞，是重叠窗口内直接丢的。
-所以：**日常首扫用 `list_timeline` 即可**；当某个 list 产出明显偏低、或要复核"某人今天真的没发推"时，
-**补拉一次 `list_tweets` 并按 `id` 合并去重**。对照表见 `references/agent-prompt-template.md` §端点铁律。
-
-⚠️ **`list_timeline` 的返回里没有 `inReplyToUserId`**，判 reply 用 `isReply` / `inReplyToId`。
-（`user_tweets` 端点**有** `inReplyToUserId` / `inReplyToUsername` —— 同一个 MCP 工具，
-不同 action 字段集不同，别把一处的观察套到另一处。）
-**⚠️ 分页丢块（未解决，2026-07-30 量化）**：翻多页时**页内密集、页间凭空缺整段时间**，是 API 分页丢块不是 list 停更。
+**🚨 端点铁律（2026-12-20 换上游后改写，N-196 / N-197）**：`list_timeline` 已删，只剩 `action="list_tweets"`。
+它现在同时含转推（带 `retweeted_tweet`）和回复（带 `in_reply_to_status_id`），旧的「两个端点互补、按 id 合并」不再适用。
+🔴 **但每页上游取回约 99 条只显示 20 条，其余丢弃、翻页找不回**（返回带 `local_display_truncated`，"showing 20/99 fetched"）——
+一页 20 条只覆盖约 3 小时，页与页之间是大段空洞。这是服务端截断，list 腿的覆盖率比旧上游更低。
+⚠️ 字段已改成 snake_case：时间 `created_at`、点赞 `favorite_count`、作者 `author.screen_name`；判 reply 用 `in_reply_to_status_id` 非空（没有 `isReply` 了）。
+**⚠️ 分页丢块（未解决，2026-07-30 量化；12-20 换上游后更严重，见上）**：翻多页时**页内密集、页间凭空缺整段时间**，是 API 分页丢块不是 list 停更。
 实测三页：墙钟跨度 20h29m，真实覆盖只有 **6h10m ≈ 30%**，两个空洞分别 6h13m / 8h05m，
 且第一个空洞正好落在**美东午盘+盘后**——而 list 里有三个快讯搬运号，那段时间不可能一条不发。
 → ① **判 list 产能只用最新一页的连续头块**，禁止用「全量条数 ÷ 全量跨度」算日均（名义 1.32 vs 头块 6.7 条/天，差 5 倍）；
@@ -154,12 +148,12 @@ P0：**`config.md` 里已配置的每条 list 都必须成功**（失败重试 1
 
 ## 3. Agent 派工三定律
 
-1. **只有 `list_timeline` 派 Agent**（单 string 参数 + 返回巨大必须 jq 抽数）；`metrics` / `news` / `signal` 一律主进程直调，分批 ≤4 个/message。
-2. **一 Agent 一调用链一 jq**：翻页**覆盖驱动**——翻到最老一条 `createdAt` 早于窗口起点，或达上限（主 3 页 / 科技 2 页 / 大师 1 页）；到上限仍不足必须注明「⚠️ 覆盖不足：实覆盖 X.Xh（墙钟 Y.Yh）」（诚实标注 > 假装覆盖；🔴 报**实覆盖**不是墙钟跨度，见 §2.3 分页丢块）。刷新维持单页。prompt 必含「🚫 不要读 SKILL.md」。
+1. **只有 `list_tweets` 派 Agent**（单 string 参数 + 返回巨大必须 jq 抽数）；`metrics` / `news` / `signal` 一律主进程直调，分批 ≤4 个/message。
+2. **一 Agent 一调用链一 jq**：翻页**覆盖驱动**——翻到最老一条 `created_at` 早于窗口起点，或达上限（主 3 页 / 科技 2 页 / 大师 1 页）；到上限仍不足必须注明「⚠️ 覆盖不足：实覆盖 X.Xh（墙钟 Y.Yh）」（诚实标注 > 假装覆盖；🔴 报**实覆盖**不是墙钟跨度，见 §2.3 分页丢块）。刷新维持单页。prompt 必含「🚫 不要读 SKILL.md」。
 3. **首扫主进程直调分波执行**：每波 ≤4 路 MCP 调用（红线 2 + N-50）；Agent 派发不占 MCP 并发、可同批发出，但各 Agent 内部同样 ≤4。跨源综合（聚合 / 共振 / 跨界传导 / 纯交易预排除）等全返回后在主进程做。
 
 **Agent prompt**：用 `references/agent-prompt-template.md` **逐字复制、只替换占位符**。
-那份文件里是完整载荷（createdAt strptime 规范 / velocity 双轨公式 / RT 封顶 / age<0 报错口径 /
+那份文件里是完整载荷（created_at strptime 规范 / velocity 双轨公式 / RT 封顶 / age<0 报错口径 /
 噪音过滤 / 返回 schema / 回执路径）。🔴 **禁手拼**——手拼出过复用过期 scan_ts、时区规范缺失两类事故，
 两次都不报错，只是排序悄悄失效。
 
@@ -193,8 +187,10 @@ Skill 侧只做内容级过滤，**不维护点名黑名单**。
    找不到则跳过并在审计块注明）；否则遇到没扫描的日子会扑空，而更早那份简报的
    published[]/data_tracking[] 正空着等回填，断链复发。
    实操：ls $BRIEF_DIR 倒序取今日之前第一个存在的日期 D → 主进程
-   twitter(action="user_tweets", 自己账号) → 解析 results[0].data.tweets → 抽 D 日窗口
-   非 reply（含 likes/rt/replies/bookmarks 完整互动字段）→ 回填该日简报 published[] +
+   twitter(action="user_tweets", user_id=<ACCOUNT 的数字 id，config 缓存或 user_info 取>)
+   → results[] 里只留有 text 且 author.id == 自己的记录 → 抽 D 日窗口
+   非 reply（in_reply_to_status_id 为空；互动字段 favorite_count / retweet_count / reply_count /
+   bookmark_count / view_count，view_count 是字符串要转数字）→ 回填该日简报 published[] +
    data_tracking[]。边际成本 ~1 分钟；没有这一步，data_tracking 会长期全空。
 ① candidates.json（含 "render" 块 = 简报内容槽）→ ② -latest.txt 索引
 ③ state（last-refresh + history）→ ④ narrative-watchlist / deathnote（无命中也写空占位）
@@ -303,7 +299,7 @@ FAIL 必须补做，**不准下传 topic-engine**。建议固化成脚本 + 一�
 > 于是一天里出现**第二个**突发事件时，事件 1 的候选会被静默归到事件 2 名下——
 > 归组错了，后续的跨轮追踪、弧线计数、回填全跟着错。
 > 共享文件只当"当前最新事件"的指针用；**归属关系落在候选自己身上**。
-工具：`twitter(action="search", query=…, query_type="Latest", time_range="1h")`（最有价值；返回后仍按 `createdAt` 自己核窗口）+ 主 list 关键词过滤 + 当事人 `user_tweets` + replies/quotes 看反应 + 相关 metrics + media news。**keyword 拆 2-3 个独立词并行，禁 AND 长 query**——零结果本身是信号（抢先窗口仍在）。≥2 源确认才标"已验证"。SLA 5 分钟。
+工具：`twitter(action="search", query=…, query_type="Latest")`（最有价值；`search` 已没有 `time_range` 参数，按 `created_at` 自己核窗口；12-20 起时常报 502，挂在哪类查询上会变（N-89）：失败重试一次，仍失败就靠下面几路，不当「没人在聊」）+ 主 list 关键词过滤 + 当事人 `user_tweets`（先 `user_info` 拿 id）+ `tweet_replies` 看反应（`tweet_quotes` 已删） + 相关 metrics + media news。**keyword 拆 2-3 个独立词并行，禁 AND 长 query**——零结果本身是信号（抢先窗口仍在）。≥2 源确认才标"已验证"。SLA 5 分钟。
 
 ## 9. 信号不足 / 维护
 

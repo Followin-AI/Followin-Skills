@@ -28,19 +28,22 @@
 
 ```
 🚫 不要读 SKILL.md。
-任务边界：调 twitter(action="list_timeline", list_id=<LIST_ID>) → jq 汇总 → 只返回 ≤N 行精简文本，不解释。
-action 写死 list_timeline（本次只拉这一个端点；它与 list_tweets 各缺一半，合并策略是主进程的事，见下方端点铁律）。
+任务边界：调 twitter(action="list_tweets", list_id=<LIST_ID>) → jq 汇总 → 只返回 ≤N 行精简文本，不解释。
+action 写死 list_tweets（list_timeline 已于 2026-12-20 随上游更换删除，见下方端点铁律）。
 scan_ts_ms = <NOW_MS>（主进程刚取的，禁止自己取或复用历史值）
 DATE = <DATE>    THRESHOLD_MS = <THRESHOLD_MS>
 
 ── 翻页（覆盖驱动）──
-游标在 meta.filters_applied.next_cursor / has_next_page（list_timeline 的 results 直接是推文数组，不在 results[0] 里；2026-10-09 实测）。翻到最老一条 createdAt 早于 THRESHOLD_MS，或达 <MAX_PAGES> 页为止；
+游标在 meta.filters_applied.next_cursor / has_next_page（results 直接是推文数组）。翻到最老一条 created_at 早于 THRESHOLD_MS，或达 <MAX_PAGES> 页为止；
 到上限仍不足 → 返回里写「⚠️ 覆盖不足：实覆盖 X.Xh（墙钟 Y.Yh）」（实覆盖 = 各页头块连续时长之和，不是最新减最老）。
+每页读 meta.warnings：reason="local_display_truncated" 时把 message 里的 "showing 20/N" 记下，
+返回里写「本页上游 N 条、显示 20、丢 N−20」（2026-12-20 实测一页 N≈99，被丢的翻页找不回）。
+只保留同时有 text 和 author 的记录（结果里可能夹着不带 text 的账号对象）。
 
-── createdAt 解析规范（🔴 实测过，别改写）──
-返回格式：createdAt = "Fri Jul 17 06:30:30 +0000 2026" —— RFC-822 风格，非 ISO8601，offset 恒为 +0000。
+── created_at 解析规范（🔴 实测过，别改写）──
+返回格式：created_at = "Sat Dec 19 03:17:39 +0000 2026" —— RFC-822 风格，非 ISO8601，offset 恒为 +0000。
 ✅ jq 正确写法（**去掉 %z**，让 mktime 按 UTC 处理——offset 恒 +0000 无需解析）：
-   .createdAt | sub(" \\+0000 ";" ") | strptime("%a %b %d %H:%M:%S %Y") | mktime
+   .created_at | sub(" \\+0000 ";" ") | strptime("%a %b %d %H:%M:%S %Y") | mktime
 🚫 **绝对禁止 `strptime("... %z ...")|mktime`**：jq 的 `%z`+`mktime` 会掺入运行机器的本地时区——
    实测 UTC 下正确、**+8 时区偏 +28800s、-5 时区偏 -14400s**。
    这个偏移**不会让 age 变负**（8h 偏移 < 大多数推文 age），所以「age 为负」那道守卫**抓不到它**，
@@ -49,21 +52,22 @@ DATE = <DATE>    THRESHOLD_MS = <THRESHOLD_MS>
 🚫 也禁止先转本地时区显示、再当 UTC 重新解析。
 
 ── velocity 双轨 ──
-velocity = (likeCount + 2*retweetCount + 0.5*replyCount) / max(age_hours, 0.25)
+velocity = (favorite_count + 2*retweet_count + 0.5*reply_count) / max(age_hours, 0.25)
+（字段是 snake_case；点赞叫 favorite_count，不叫 like_count / likeCount——读错名字取到的是 null，算出的 velocity 不可信）
 
 RT 封顶（结构解，替代黑名单打地鼠）：转推判据 = `retweeted_tweet` 非空（首选）或 text 以 "RT @"/"RT@" 开头 →
   velocity_final = min(velocity, 本批次非RT贴最高velocity)
   转发仍是背书信号（保留参与排序），但不许凭被转对象的爆款互动霸榜
   （典型病例：自己原创互动个位数~几百，靠 RT 外部爆款借到 5 万赞 velocity）
 
-双轨 = velocity_final DESC top <TOP_N> + createdAt DESC top <TOP_M>
-     → unique_by(.id) → createdAt DESC
+双轨 = velocity_final DESC top <TOP_N> + created_at DESC top <TOP_M>
+     → unique_by(.id) → created_at DESC
 <30min 推文无论 velocity 硬保留
 
-转推的时效按原推算，不按转发时间（转推外层 createdAt 是转发时刻、互动数却是原推的，同 engagement 剔转推口径）：
-  有 retweeted_tweet.createdAt → age / createdAt 轨 / <30min 硬保留一律用它；
-  没有（list_timeline 返回实测不带 retweeted_tweet，2026-10-09）→ 原推时间未知：不进 createdAt 轨、不享 <30min 硬保留，
-  候选行标「RT·原推时间未知」，只按上面的 RT 封顶参与 velocity 轨。翻页判窗口仍用外层 createdAt。
+转推的时效按原推算，不按转发时间（转推外层 created_at 是转发时刻、互动数却是原推的，同 engagement 剔转推口径）：
+  有 retweeted_tweet.created_at → age / created_at 轨 / <30min 硬保留一律用它（list_tweets 12-20 实测转推都带）；
+  没有 → 原推时间未知：不进 created_at 轨、不享 <30min 硬保留，
+  候选行标「RT·原推时间未知」，只按上面的 RT 封顶参与 velocity 轨。翻页判窗口仍用外层 created_at。
 
 ⚠️ age 为负 = 报错信号，禁止 abs() 静默转正。
    算出 age_hours < 0 必须在返回里标：
@@ -81,8 +85,9 @@ jq 变量只用 as，不用 $ENV。
 ── 返回格式（逐字段给出）──
 {"list":"<LIST_NAME>","list_id":"<LIST_ID>","raw_count":<原始推文数>,
  "scan_ts_ms":<NOW_MS>,"top_velocity":<最高velocity>,
- "handles":["<本list筛出的去重@用户名，不带@>"]}
-+ 每条候选一行：createdAt / handle / velocity_final / text(≤280字)
+ "fetched_total":<各页 "showing 20/N" 的 N 之和，没有告警的页按实际条数>,
+ "handles":["<本list筛出的去重 author.screen_name，不带@>"]}
++ 每条候选一行：created_at / handle / velocity_final / text(≤280字)
 
 扫完 + jq 后用 Bash 把上面那段 JSON 头写入回执 <STATE_DIR>/trend-scout-list-receipt-<LIST_NAME>-<DATE>.json（见下方 §回执）。
 
@@ -91,30 +96,21 @@ jq 变量只用 as，不用 $ENV。
 
 ---
 
-## 端点铁律：`list_timeline` 与 `list_tweets` 都不完整
+## 端点铁律：只剩 `list_tweets`，且每页丢条（2026-12-20 改写）
 
-| | `list_timeline`（主用） | `list_tweets`（补拉） |
-|---|---|---|
-| 大致倾向 | 收纯 RT，弃 reply | 收 reply，弃纯 RT |
-| 稳定吗 | **不稳定**——对照组 list 用 `list_timeline` 也返回了 `isReply: true` 的条目 |
-| 实测缺口 | 重叠窗口内**丢了一条正常原创长推**（既非 reply 也非 RT），还漏掉一个 40.6k 粉的成员 |
+上游换成 TwtAPI 后 `list_timeline` 已删（调用报 `unknown twitter action`）。`list_tweets` 现在**转推、回复、原创都收**
+（转推带 `retweeted_tweet`，回复带 `in_reply_to_status_id`），旧的「两个端点各缺一半、按 id 合并」不再适用。
 
-**日常首扫用 `list_timeline` 就够。** 但两点要记住：
+🔴 **新的坑更大**：上游一页取回约 99 条，MCP 只显示 20 条，其余丢掉、下一页游标跳过它们（`local_display_truncated`，
+"showing 20/99 fetched"）。一页 20 条约覆盖 3 小时，页间是大段空洞。**名字没变、不报错、简报看起来完全正常**——
+所以 `fetched_total` 必须进回执，主进程据此在简报里写「list 腿：上游 N 条、看到 M 条」。修法在服务端（Followin MCP N-197）。
 
-1. **`list_tweets` 不是"错的那个"**，它是"另一半"。某个 list 产出明显偏低、
-   或要复核"某人今天真的没发推"时，补拉一次并**按 `id` 合并去重**。
-2. 名字相近、都返回数据、都不报错——**用哪个都不会有报错提示你样本残缺**，
-   而双轨排序会建在残缺样本上，简报看起来完全正常。这是本仓最贵的坑之一。
+⚠️ **字段**：snake_case（`created_at` / `favorite_count` / `retweet_count` / `reply_count` / `view_count` 是字符串）；
+判 reply 用 `in_reply_to_status_id` 非空，没有 `isReply` / `inReplyToUserId` 了；作者名 `author.screen_name`。
 
-⚠️ **`list_timeline` 返回里没有 `inReplyToUserId`**，判 reply 用 `isReply` / `inReplyToId`。
-（`user_tweets` 端点**有** `inReplyToUserId` / `inReplyToUsername`——同一个 MCP 工具、
-不同 action 字段集不同。**别把一处的字段观察套到另一处。**）
+⚠️ **同一条推会在同一页里既作为顶层 item、又作为别人的 `quoted_tweet` 出现** → **必须按 `id` 去重**（旧上游的「第三层空壳」12-20 样本里没再见到）。
 
-⚠️ **`quoted_tweet` 三层嵌套，第三层是空壳**（只有 id，`author: {}` / `text: ""`）。
-同一条推会在同一页里既作为顶层 item、又作为别人的 `quoted_tweet` 出现 → **必须按 `id` 去重**。
-
-⚠️ **`entities.symbols` 不可靠**：实测一条正文提了近 10 个代币，`symbols` 只列出 1 个。
-别拿它当提取标的的唯一来源。
+⚠️ **没有 `entities` 字段了**（12-20 起不返回），提取标的只能靠正文正则（兼容 `$TICKER` 和 `xyz:MU` 这类冒号写法）。
 
 ---
 

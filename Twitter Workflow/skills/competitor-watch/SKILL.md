@@ -47,7 +47,7 @@ description: "监控外部账号 — 对标账号（学 voice / hook / Pattern�
 每周固定一天早上跑（可用定时任务注册）：
 
 ```
-1. 拉每个账号 user_tweets（覆盖 7 天，必须翻 cursor）
+1. 拉每个账号 user_tweets（先 user_info 取 id；覆盖 7 天，必须翻 cursor；每页记下 local_display_truncated 丢了几条）
 2. 取 7 天内**非 reply 且非转推**的原创推 → 算 中位 / max / >10K 条数 / Top 3
 > 🔴 **必须剔转推**：`include_replies=false` **只过滤回复，不过滤转推**（实测 `@elonmusk` 首页 20 条里 14 条是 `RT @`）。
 > 口径是「非 reply **且非转推**的原创推」。判转推**首选 `retweeted_tweet` 非空**（结构判据，实测更稳）；无该字段回退 `text` 以 `RT @` / `RT@` 开头。
@@ -63,15 +63,15 @@ description: "监控外部账号 — 对标账号（学 voice / hook / Pattern�
 
 | 用途 | 写法 |
 |---|---|
-| 账号信息（粉丝/简介/存活） | `twitter(action="user_info", user_name="X")` |
-| 近期推文 | `twitter(action="user_tweets", user_name="X", include_replies=false)` + `cursor` 翻页 |
-| 批量粉丝对比 | `twitter(action="batch_user_info", user_ids="id1,id2")`（**传数字 ID，不是用户名**）|
-| 对方有没有提到你 | `twitter(action="search", query="from:对方 你的关键词", query_type="Latest")` |
+| 账号信息（粉丝/简介/存活/id） | `twitter(action="user_info", user_name="X")` → `results[0]` 的 `id` / `followers_count` / `description`；没有 `id` = 不存在或封号 |
+| 近期推文 | `twitter(action="user_tweets", user_id="<上一步的 id>", include_replies=false)` + `meta.filters_applied.next_cursor` 翻页。**传 `user_name` 会报错**；只留有 `text` 的记录（结果里夹着推荐账号对象）|
+| 批量粉丝对比 | `batch_user_info` 已删（2026-12-20），逐个 `user_info`，每个 1 次额度；周扫本来就要逐个查存活，顺手取 `followers_count` |
+| 对方有没有提到你 | `twitter(action="search", query="from:对方 你的关键词", query_type="Latest")`。12-20 起 `search` 时常报 502（N-89）：失败重试一次，仍失败记「未查到（接口失败）」，不写「没提到」 |
 
-⚠️ 数据量大，**走 Agent 子进程 + jq 汇总**。`user_tweets` 首页只有约 20 条，高频号一周要翻好几页；翻不到窗口起点时改用 `twitter(action="search", query="from:账号")`——⚠️ `time_range` 被静默无视（10-09 实测传 `7d` 返回 16 天前的帖），窗口一律按 `createdAt` 自己裁；该结果不含转推、但含回复，仍要按 `isReply` 剔。
+⚠️ 数据量大，**走 Agent 子进程 + jq 汇总**。`user_tweets` 每页最多显示 20 条，高频号一周要翻好几页。🔴 **2026-12-20 换上游后每页还会丢条**：上游一页 28 条只显示 20 条，丢的翻页找不回（Followin MCP N-197）——各账号 `count` 是下限，JSON 里加 `"dropped": <各页 N−20 之和>`，`dropped>0` 的账号 WoW 发文量 Δ% 标「样本不全」。原来的 `search` + `from:账号` 兜底时常报 502（N-89），能用就用（按 `created_at` 裁窗口），失败就标「只覆盖到 X 日」。字段是 snake_case：`created_at` / `view_count`（字符串）/ `favorite_count`；判回复用 `in_reply_to_status_id` 非空。
 
-**账号存活性检查（每次必做）**：**先判名单是否仍是占位符**（`@[账号1]` 这类）→ 是则记「未配置，去填 competitor-list.md」**不报停更**；名单已填的前提下，`user_info` 返回 not found，**或**最新推距今 >30 天 → 报警「疑似停更/改名，需人工核实 handle」，**禁止标 N/A 了事**。停更账号采到的是死数据，会连续多周被误读成"我们的采集出问题了"。核实后更新名单。
-🔴 **`ACCOUNT` 自己也要过这道检查**（自家一行、1.3x–10x 甜蜜区都锚在它上面）：`user_info` not found 或 `user_tweets` 空数组（`code:0` 照样报 success，N-90）→ 停下报「账号锚定失效」，**不许把自家记成 0 发文 / 中位 0**。
+**账号存活性检查（每次必做）**：**先判名单是否仍是占位符**（`@[账号1]` 这类）→ 是则记「未配置，去填 competitor-list.md」**不报停更**；名单已填的前提下，`user_info` 的 `results[0]` 没有 `id`（不存在返回 `{"data":{}}`，封号返回 `UserUnavailable`），**或**最新推距今 >30 天 → 报警「疑似停更/改名，需人工核实 handle」，**禁止标 N/A 了事**。停更账号采到的是死数据，会连续多周被误读成"我们的采集出问题了"。核实后更新名单。
+🔴 **`ACCOUNT` 自己也要过这道检查**（自家一行、1.3x–10x 甜蜜区都锚在它上面）：`user_info` 的结果里没有 `id`，或 `user_tweets` 过滤后一条推文都没有（N-90）→ 停下报「账号锚定失效」，**不许把自家记成 0 发文 / 中位 0**。
 
 ### 输出 schema
 
@@ -83,7 +83,7 @@ description: "监控外部账号 — 对标账号（学 voice / hook / Pattern�
     "账号": {
       "role": "BENCHMARK | BASELINE",
       "followers": 0,
-      "this_week": {"count": 0, "median": 0, "max": 0, "over_10k": 0, "retweets_dropped": 0},
+      "this_week": {"count": 0, "median": 0, "max": 0, "over_10k": 0, "retweets_dropped": 0, "dropped": 0},
       "prev_week": {"count": 0, "median": 0, "max": 0, "over_10k": 0, "retweets_dropped": 0,
                     "source": "rescanned | inherited",
                     "source_scanned_at": "ISO8601"},

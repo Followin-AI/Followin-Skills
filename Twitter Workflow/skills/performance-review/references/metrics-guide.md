@@ -25,20 +25,27 @@ ER 没有普适的"优秀线"。不同领域、不同粉丝量级差一个数量
 ### 1. 拉自己的推文（所有指标的基础）
 
 ```
-twitter(action="user_tweets", user_name="你的账号", include_replies=true)
-→ 取 next_cursor 续调，直到最老一条 createdAt 早于窗口起点
+twitter(action="user_info", user_name="你的账号")          → results[0].id 就是你的 user_id（存进 config 缓存，id 不变）
+twitter(action="user_tweets", user_id="<id>", include_replies=true)
+→ 取 meta.filters_applied.next_cursor 续调，直到最老一条 created_at 早于窗口起点
+→ 只留同时有 text 和 author、且 author.id == 你的 id 的记录
 ```
+
+> 🔴 **2026-12-20 换上游后的三个变化**（Followin MCP N-196 / N-197）：
+> ① `user_tweets` 只收 `user_id`，传 `user_name` 直接报错；
+> ② `include_replies=true` 的一页里混着**别人的根推**（你回复的那条）和「推荐关注」账号对象，不按 `author.id` 过滤会把别人的推算成你的；
+> ③ 上游一页 41 条只显示 20 条，丢的翻页找不回——每页记 `local_display_truncated` 的 "showing 20/N"，报告写「本周丢 X 条」，条数类指标按下限。
+> 字段是 snake_case：`created_at` / `favorite_count`（点赞）/ `retweet_count` / `reply_count` / `bookmark_count` / `view_count`（字符串，先转数字）。
 
 分完页后拆**三堆**，后面所有口径都基于这个拆分：
 
 | 堆 | 判据 | 用途 |
 |---|---|---|
 | **转推** | **`retweeted_tweet` 非空**（首选结构判据）／ 无该字段则 `text` 以 `RT @`·`RT@` 开头 | **整堆丢弃**，不进任何口径 |
-| **自己的 reply** | **`isReply == true`**（或 `inReplyToId` 非空）| 互动方向、作者回复率 |
-| **原推** | 其余（`isReply==false` 且非转推）| 中位 / max / ER / Top 3 / 入库 |
+| **自己的 reply** | **`in_reply_to_status_id` 非空** | 互动方向、作者回复率 |
+| **原推** | 其余（`in_reply_to_status_id` 为空且非转推）| 中位 / max / ER / Top 3 / 入库 |
 
-> 🔴 **判 reply 用 `isReply`，不是 `inReplyToUserId` 非空**（实测 dotey：42 条真 reply 里 **13 条(31%) 的 `inReplyToUserId` 是 null**，但 `isReply=true` / `inReplyToId` 有值）。
-> 钉在 `inReplyToUserId` 上会把这 13 条误分进原推堆 → reply 堆少数 45%、原推堆虚高，下面 §2/§3 全部连带低估。
+> 🔴 **判 reply 用 `in_reply_to_status_id` 非空**。12-20 换上游后 `isReply`、`inReplyToUserId`、`inReplyToUsername` 都不返回了，照旧代码读会全部读成空 → 所有 reply 掉进原推堆，原推数虚高、§2/§3 全部归零。
 
 > 🔴 **`include_replies=false` 不过滤转推——两个维度必须分别判。**
 > 实测 `@elonmusk` 首页 20 条里 14 条是 `RT @`，其中一条 `RT @grok` 的 11.1M views 会直接成为 max。
@@ -51,21 +58,24 @@ twitter(action="user_tweets", user_name="你的账号", include_replies=true)
 
 对 reply 堆判「指向自己 vs 指向别人」：
 
-- **自身 user_id 直接从 `author.id` 取**（每条推都带，= 你的 numeric id，如 dotey=`3178231`）——**不用额外调 `user_info`**。
-- **对内**：`inReplyToUserId == author.id`；`inReplyToUserId` 为 null 时回溯 `inReplyToId` → 父推 `author.id` 判。再分 A 类（回他人在自己推下的评论，算有效互动）/ B 类（自评促推，不算）。
-- **对外**：其余（指向别人）。
+- **自身 user_id** 就是 §1 `user_info` 拿到的 id（每条推的 `author.id` 也是它）。
+- `user_tweets` 不带被回复人是谁：把 reply 堆的 id 每 20 个一批丢给 `twitter(action="tweets_by_ids", tweet_ids="id1,…")`，读返回里的 **`in_reply_to_screen_name`**（只有这个 action 带）。每批 1 次额度。
+- **对内 / 对外看线程根推是谁的**：`conversation_id` 就是根推 id。根推在你本窗口的推文里 → 对内；不在 → 把这些 `conversation_id` 每 20 个一批丢给 `tweets_by_ids`，根推 `author.id` 是你 → 对内，否则对外。
+- **对内再分两类**：`in_reply_to_screen_name` 是别人 = **A 类**（在自己推下回别人的评论，算有效互动）；是你自己 = **B 类**（自评促推、自己串推，不算）。只看 `in_reply_to_screen_name` 不看根推会把 A 类错分进对外。
+- **对外**：根推作者不是你。
 
-产出 `对外:对内`，>5:1 报 🟡。**对外互动对象取 `inReplyToUsername`——但它和 `inReplyToUserId` 同步在 31% 的 reply 上为 null**（实测 dotey 漏掉 13 个互动对象里的全部），所以**必须用 text 开头的 `@handle` 兜底**捞回，否则连续多周误报"0 次互动"、漏报 1/3 互动对象。
+产出 `对外:对内`，>5:1 报 🟡。**对外互动对象取 `in_reply_to_screen_name`**（回的是楼中楼时它是楼里那个人，不一定是根推作者，两者都可以记）；`tweets_by_ids` 没回来的那几条用 text 开头的 `@handle` 兜底，否则会误报"0 次互动"。
 
 ### 3. 作者回复率（严口径）
 
-用 `conversationId` 把自己的 reply 归属回原推，**剔除"指向自己"的条目**（判据同 §2：`inReplyToUserId==author.id` 或回溯父推），再数"至少有一条对他人回复"的原推占比。宽口径（不剔自评促推）能虚高一倍以上。
-> ⚠️ `conversationId` 值齐全可用，但它指向**线程根推**，而根推**常不在本窗口的拉取里**（实测 dotey：22 个对外 reply 里只有 9 个的根在窗口内）。要算稳定分母得**单独回捞窗口外的根推**，否则"至少回复过一次的原推占比"分母不全、结果偏高。
+用 `conversation_id` 把自己的 reply 归属回原推，**剔除"指向自己"的条目**（判据同 §2：`in_reply_to_screen_name` 是自己），再数"至少有一条对他人回复"的原推占比。宽口径（不剔自评促推）能虚高一倍以上。
+> ⚠️ `conversation_id` 值齐全可用，但它指向**线程根推**，而根推**常不在本窗口的拉取里**（实测 dotey：22 个对外 reply 里只有 9 个的根在窗口内）。要算稳定分母得**单独回捞窗口外的根推**，否则"至少回复过一次的原推占比"分母不全、结果偏高。
 
 ### 4. 粉丝快照
 
 ```
 twitter(action="user_info", user_name="你的账号")
+→ 读 results[0].followers_count（旧字段名 followers 已不存在）
 → 立刻把 {date, followers} 追加进 $STATE_DIR/followers-weekly.json → 回读确认写进去了
 ```
 
@@ -84,17 +94,17 @@ twitter(action="user_info", user_name="你的账号")
 
 API 拿不到折叠区，精确 spam 比例测不出来。可用的间接证据：
 
-1. `twitter(action="tweet_replies_v2", tweet_id=...)` **翻页翻到 `has_next_page=false`** 后仍显著少于 `replyCount` → 折叠降权区存在（N-57：`has_next_page` 仍 true 时返回数 < replyCount 多半只是分页，不可判折叠）
-2. `twitter(action="search", query="to:你的账号")` 全周索引数远小于 replies 总和
-3. 抽样看漏出评论者的昵称/粉丝数/注册日期 → 批量注册引流号特征
+1. ~~`tweet_replies_v2` 翻到底仍少于 `reply_count` → 折叠~~：12-20 起不可用。上游一页四十多条只显示 20 条（N-197），返回数 < `reply_count` 必然发生，和折叠无关。
+2. `twitter(action="search", query="to:你的账号")` 全周索引数远小于 replies 总和——12-20 起 `search` 时常报 502（N-89），失败就跳过这条，不当「0 条」。
+3. 抽样看漏出评论者的昵称 / `author.followers_count` / `author.created_at`（注册日期）→ 批量注册引流号特征。**这是现在最稳的一条。**
 
-**"取不到评论体"单独不构成证据（N-57）：`has_next_page` 仍 true 时多半是分页没翻完，必须翻到 `has_next_page=false` 才可下折叠结论。** 要精确数只能人工浏览器登录态展开。
+**"取不到评论体"不构成证据。** 要精确数只能人工浏览器登录态展开。
 
 ### 6. 对标账号数据
 
-同样的 `user_tweets` + 分页，只取窗口内**非 reply 且非转推**（转推判据见 §1：首选 `retweeted_tweet` 非空，回退 `text` 前缀）的原创推，
+同样的 `user_tweets` + 分页，只取窗口内**非 reply（`in_reply_to_status_id` 为空）且非转推**（转推判据见 §1：首选 `retweeted_tweet` 非空，回退 `text` 前缀）的原创推，
 算日均发推数 / 中位 views / max views。**对标账号这一步比自家更要紧**——搬运型账号的首页可能大半是转推，
-不剔就等于拿别人的数据当同行基线。**走 Agent 子进程 + jq 汇总**，原始 payload 别进主上下文。高频号（单日 ≥10 推）翻页够不到窗口起点时改用 `twitter(action="search", query="from:账号", time_range=...)`，返回后**按 `createdAt` 客户端再滤一遍窗口**（`time_range` 不是严格窗口，N-89）。
+不剔就等于拿别人的数据当同行基线。**走 Agent 子进程 + jq 汇总**，原始 payload 别进主上下文。高频号（单日 ≥10 推）翻页够不到窗口起点：先多翻几页，再试 `search` + `from:账号`（返回后按 `created_at` 裁窗口；12-20 起时常报 502，N-89，失败重试一次），仍不够就标「只覆盖到 X 日」；周发帖量用 `user_info` 的 `tweets_count` 两次快照之差估（含回复和转推，注明口径）。
 
 ---
 
