@@ -1300,7 +1300,7 @@ N-122 是 N-106 的范围扩大版（query 串里的 `*USD` 代码一律被丢�
 
 ### N-197 🔴 每页丢条，`user_tweets` 还夹着推荐账号 〔A〕
 - **①** 上游一页取回的记录多于 20 条，MCP 最多显示 20 条（`limit` 上限 20），其余丢弃，下一页游标从上游下一页开始，丢的那些翻页找不回。返回带 `warnings[].reason = "local_display_truncated"`，`message` 写 "showing 20/N fetched records"。12-20 实测 N：`user_tweets` 默认 28、`include_replies=true` 41；`list_tweets` 99；`tweet_replies` 43、`tweet_replies_v2` 42；`search` 20~25；`followers` 20。旧上游只有 list 有这个问题（N-44），现在推文时间线和评论全中。
-- **②** `user_tweets` 的记录里混着「推荐关注」用户对象（`screen_name` / `followers_count` 有，`text` / `author` 没有），夹在推文中间：Vitalik 默认一页 20 个显示名额里 10 个是 ethereum、cz_binance、Coinbase 这类账号；`include_replies=true` 时页尾 8 个也是。真实推文只剩 10 条。
+- **②** `user_tweets` 的记录里混着「推荐关注」用户对象（`screen_name` / `followers_count` 有，`text` / `author` 没有），夹在推文中间：Vitalik 默认一页 20 个显示名额里 10 个是 ethereum、cz_binance、Coinbase 这类账号；`include_replies=true` 时页尾 9 个也是（那一页另有 6 条是别人的推文，本人回复只剩 5 条）。真实推文只剩 10 条。
 - **③** 后果：Vitalik 第 1 页最后一条是 12-16 07:14，第 2 页第一条是 12-12 11:08，中间 4 天的帖子落在被丢的 8 条里；`news(sources=["twitter"])` 能查到他 12-15 04:27 的一条帖，`user_tweets` 两页都没有。「翻页翻到窗口起点 = 拿全」这个前提不再成立，发帖频率、原创数、回复数都会偏低，而且不报错。`include_replies=true` 时一页里还混着别人的根推（被回复的那条），也占名额。
 - **怎么读**：①解析时只保留同时有 `text` 和 `author` 的记录，按 `author.id` 等于目标账号过滤（`include_replies=true` 时尤其要过滤）；②每页读 `local_display_truncated`，把「本页丢 N−20 条」记进覆盖说明，条数一律写下限；③频率、比率类判定（停更、转推率、含票率）在丢条页上不下结论，改用 `user_info` 的 `tweets_count` 两次快照之差估发帖量；④这是服务端截断，修法在 Dev（显示上限跟上游页大小一致，或先剔掉非推文记录再截）。
 - **依据**：12-20 `709a1dc0…`（20/28，10 个账号对象）/ `f3e7d8c6…`（20/41）/ `9edc133a…`（第 2 页起点 12-12）/ `590431b2…`（list 20/99）/ `1c57397b…`（replies 3/43）/ `9fc5ab3e…`（news 查到 12-15 的帖）。
