@@ -1301,7 +1301,7 @@ N-122 是 N-106 的范围扩大版（query 串里的 `*USD` 代码一律被丢�
 ### N-197 → 已归档（12-21 复测已修，见「三、归档」）
 
 ### N-198 🔴 `article` 长文正文截在 2000 字 〔A〕
-- **12-21 部分修复**（生产端 `e5feca17…`）：同一条现在返回长文结构——`title`、`preview_text`、`blocks`（60 段）、`article_source:"retweet"`、`original_author` / `original_tweet_id`；但正文合计只到 2,000 字、带 `content_truncated:true`（原文约 7,665 字），`verbosity="detail"` 也一样，即 N-172 的单条 2000 字上限对长文同样生效。顶层 `text` 仍是「RT @… t.co」一行。**怎么读**：标题和开头可用；需要全文时写明「正文只取到前 2000 字」，不据此概括全文观点。修法在 Dev：`article` 的分块不受单条 2000 字上限约束。
+- **12-21 部分修复**（生产端 `e5feca17…`）：同一条现在返回长文结构——`title`、`preview_text`、`blocks`（60 段）、`article_source:"retweet"`、`original_author` / `original_tweet_id`；但正文合计只到 2,000 字、带 `content_truncated:true`（原文约 7,665 字），`verbosity="detail"` 也一样，即 N-172 的单条 2000 字上限对长文同样生效。顶层 `text` 仍是「RT @… t.co」一行。**怎么读**：标题和开头可用；需要全文时写明「正文只取到前 2000 字」，不据此概括全文观点。**截断在 Followin 侧，不是上游**：同日直连 TwtAPI `TweetArticle` 取同一条，完整正文 7,665 字（67 段）都在；是 `verbosity` 的 2000 字上限把整篇长文当成一个字段截了。修法在 Dev：`article` 的分块不受单条 2000 字上限约束。
 - **原记**（12-20 约 13:00 生产端实测）：`article(tweet_id="2133685926874235072", verbosity="detail")` 只返回 1 条推文记录，`text` 是 `RT @varunshenoy_: https://t.co/…` 一行字，没有长文分块；同一条直连 TwtAPI 能拿到约 7,665 字正文。工具描述仍写 `article: tweet_id (long-form X Article blocks)`，返回不报错、不带 warning。
 - **怎么读**：`article` 返回只有一行链接 / 转推前缀时，按「正文未取到」处理，不把这一行当长文内容摘要、不据此判断文章观点；需要正文的场景写明缺口，或请用户提供原文。修法在 Dev（透传上游的 article 分块）。
 - **依据**：12-20 规格实测（`docs/internal/x-provider-trial-2026-12-19/raw/followin-new/article.json`，不入库）。
