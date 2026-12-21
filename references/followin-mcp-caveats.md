@@ -150,7 +150,7 @@
 - **账号状态**：不存在的 handle，`user_info` 返回 `results[0] = {"data":{}}`；封号返回 `results[0].data.user_results.result.__typename = "UserUnavailable"`、`unavailable_reason = "Suspended"`；正常账号返回带 `id` 的用户对象。判存活就看 `results[0].id` 是否存在（N-90）。
 - **`search`**：`time_range` 参数已删（传了报 schema 错误），时间过滤只能客户端按 `created_at` 做。🔴 **12-20 频繁报 `twtapi error (code 502/50201)`，挂在哪类查询上会变**：同一天两个会话先后测到「`from:` 挂、纯关键词通」和「纯关键词挂、`from:` 通」，13:10 左右四种写法全挂。所以任何 `search` 都按「随时可能 502」处理：失败重试一次，仍失败就记这一路没跑，不当 0 条、不据此写「没人发 / 没人提」，也不能当流程里的必经路径（N-89）。12-21 复测 12 次没有 502、各种操作符都通，只有 1 次等了 15 秒返回 0 条不报错——0 条也要重试一次，上面的读法不变。`@handle` 返回的记录有时缺 `text` / `created_at`，缺了就用 `tweets_by_ids` 回查。
 - **已删的 action**：`user_mentions`、`batch_user_info`、`search_users`、`check_follow`、`list_timeline`、`tweet_thread`、`tweet_quotes`、`user_about`、`user_timeline`、`space_detail`。替代：搜账号用 `search(query_type="People")`；批量资料逐个 `user_info` 或 `user_by_id`；list 只剩 `list_tweets`；提及和关注关系没有等价接口（N-196④）。
-- 🔴 **`article` 长文正文截在 2000 字**：12-21 起能拿到标题、开头和分块，但正文合计只到 2000 字（带 `content_truncated:true`，`detail` 也一样）；顶层 `text` 仍是「RT @… t.co」一行。需要全文时写明「只取到前 2000 字」，不据此概括全文（N-198）。
+- 🔴 **`article` 长文正文按 `verbosity` 截**：12-21 起能拿到标题、开头和分块，但整篇正文共用单字段上限——默认 standard 只有 600 字，`detail` 也只到 2000 字（带 `content_truncated:true`，后面的段 `text` 为空串）；读长文一律传 `verbosity="detail"`；顶层 `text` 仍是「RT @… t.co」一行。需要全文时写明「只取到前 2000 字」，不据此概括全文（N-198）。
 - **`tweet_replies`**：首条是根推（工具描述写明返回「推文详情 + 对话」），还混着别的对话的广告推（`conversation_id` 不是这条推的）。一级评论按 `in_reply_to_status_id == 根推 id` 筛（N-57）。
 - **嵌套推文**：内嵌 author 现在带 `description`；仍只取顶层记录，不递归归集嵌套推文（N-94、N-92）。
 - **带回复拉推文**：`include_replies=true` 时别人的上文挂在 `in_reply_to_tweet` 下，顶层只有本人的推（12-21 Vitalik 16/16 本人，11 条带上文）；不是回复的推文直接不带 `in_reply_to_status_id` 键，读字段用 `.get`（N-196）。
@@ -1301,7 +1301,7 @@ N-122 是 N-106 的范围扩大版（query 串里的 `*USD` 代码一律被丢�
 ### N-197 → 已归档（12-21 复测已修，见「三、归档」）
 
 ### N-198 🔴 `article` 长文正文截在 2000 字 〔A〕
-- **12-21 部分修复**（生产端 `e5feca17…`）：同一条现在返回长文结构——`title`、`preview_text`、`blocks`（60 段）、`article_source:"retweet"`、`original_author` / `original_tweet_id`；但正文合计只到 2,000 字、带 `content_truncated:true`（原文约 7,665 字），`verbosity="detail"` 也一样，即 N-172 的单条 2000 字上限对长文同样生效。顶层 `text` 仍是「RT @… t.co」一行。**怎么读**：标题和开头可用；需要全文时写明「正文只取到前 2000 字」，不据此概括全文观点。**截断在 Followin 侧，不是上游**：同日直连 TwtAPI `TweetArticle` 取同一条，完整正文 7,665 字（67 段）都在；是 `verbosity` 的 2000 字上限把整篇长文当成一个字段截了。修法在 Dev：`article` 的分块不受单条 2000 字上限约束。
+- **12-21 部分修复**（生产端 `e5feca17…`）：同一条现在返回长文结构——`title`、`preview_text`、`blocks`（60 段）、`article_source:"retweet"`、`original_author` / `original_tweet_id`；但正文合计只到 2,000 字、带 `content_truncated:true`（原文约 7,665 字），`verbosity="detail"` 也一样，即 N-172 的单条 2000 字上限对长文同样生效。顶层 `text` 仍是「RT @… t.co」一行。**怎么读**：标题和开头可用；需要全文时写明「正文只取到前 2000 字」，不据此概括全文观点。**截断在 Followin 侧，不是上游**：同日直连 TwtAPI `TweetArticle` 取同一条，60 段正文 7,641 字都在；是 `verbosity` 的单字段上限把整篇长文当成一个字段截了——concise / standard（默认）/ detail 分别只给 200 / 600 / 2000 字（`e407d198…` / `09452cab…` / `1635dda1…`），额度用完后的段照样返回但 `text` 为空串，只有顶层 `content_truncated:true`。短于 2000 字的长文（2132644775132020982，23 段 1,706 字）detail 下与直连逐段一致。修法在 Dev：`article` 的分块不受单条 2000 字上限约束。
 - **原记**（12-20 约 13:00 生产端实测）：`article(tweet_id="2133685926874235072", verbosity="detail")` 只返回 1 条推文记录，`text` 是 `RT @varunshenoy_: https://t.co/…` 一行字，没有长文分块；同一条直连 TwtAPI 能拿到约 7,665 字正文。工具描述仍写 `article: tweet_id (long-form X Article blocks)`，返回不报错、不带 warning。
 - **怎么读**：`article` 返回只有一行链接 / 转推前缀时，按「正文未取到」处理，不把这一行当长文内容摘要、不据此判断文章观点；需要正文的场景写明缺口，或请用户提供原文。修法在 Dev（透传上游的 article 分块）。
 - **依据**：12-20 规格实测（`docs/internal/x-provider-trial-2026-12-19/raw/followin-new/article.json`，不入库）。
