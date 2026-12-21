@@ -36,9 +36,9 @@ DATE = <DATE>    THRESHOLD_MS = <THRESHOLD_MS>
 ── 翻页（覆盖驱动）──
 游标在 meta.filters_applied.next_cursor / has_next_page（results 直接是推文数组）。翻到最老一条 created_at 早于 THRESHOLD_MS，或达 <MAX_PAGES> 页为止；
 到上限仍不足 → 返回里写「⚠️ 覆盖不足：实覆盖 X.Xh（墙钟 Y.Yh）」（实覆盖 = 各页头块连续时长之和，不是最新减最老）。
-每页读 meta.warnings：reason="local_display_truncated" 时把 message 里的 "showing 20/N" 记下，
-返回里写「本页上游 N 条、显示 20、丢 N−20」（2026-12-20 实测一页 N≈99，被丢的翻页找不回）。
-只保留同时有 text 和 author 的记录（结果里可能夹着不带 text 的账号对象）。
+每页读 meta.warnings：reason="local_display_truncated" 时把 message 里的 "showing M/N" 记下，
+返回里写「本页上游 N 条、显示 M、丢 N−M」（12-20 实测一页丢约 80 条；12-21 复测已修，正常不该再出现，出现就是回退）。
+只保留同时有 text 和 author 的记录（防御：12-20 曾夹过不带 text 的账号对象，12-21 未再出现）。
 
 ── created_at 解析规范（🔴 实测过，别改写）──
 返回格式：created_at = "Sat Dec 19 03:17:39 +0000 2026" —— RFC-822 风格，非 ISO8601，offset 恒为 +0000。
@@ -85,7 +85,7 @@ jq 变量只用 as，不用 $ENV。
 ── 返回格式（逐字段给出）──
 {"list":"<LIST_NAME>","list_id":"<LIST_ID>","raw_count":<原始推文数>,
  "scan_ts_ms":<NOW_MS>,"top_velocity":<最高velocity>,
- "fetched_total":<各页 "showing 20/N" 的 N 之和，没有告警的页按实际条数>,
+ "fetched_total":<各页 "showing M/N" 的 N 之和，没有告警的页按实际条数>,
  "handles":["<本list筛出的去重 author.screen_name，不带@>"]}
 + 每条候选一行：created_at / handle / velocity_final / text(≤280字)
 
@@ -96,14 +96,15 @@ jq 变量只用 as，不用 $ENV。
 
 ---
 
-## 端点铁律：只剩 `list_tweets`，且每页丢条（2026-12-20 改写）
+## 端点铁律：只剩 `list_tweets`（2026-12-20 改写，12-21 更新）
 
 上游换成 TwtAPI 后 `list_timeline` 已删（调用报 `unknown twitter action`）。`list_tweets` 现在**转推、回复、原创都收**
 （转推带 `retweeted_tweet`，回复带 `in_reply_to_status_id`），旧的「两个端点各缺一半、按 id 合并」不再适用。
 
-🔴 **新的坑更大**：上游一页取回约 99 条，MCP 只显示 20 条，其余丢掉、下一页游标跳过它们（`local_display_truncated`，
-"showing 20/99 fetched"）。一页 20 条约覆盖 3 小时，页间是大段空洞。**名字没变、不报错、简报看起来完全正常**——
-所以 `fetched_total` 必须进回执，主进程据此在简报里写「list 腿：上游 N 条、看到 M 条」。修法在服务端（Followin MCP N-197）。
+✅ **12-20 的每页截断 12-21 复测已修**：12-20 上游一页约 99 条、MCP 只显示 20 条，其余丢掉且翻页找不回；
+12-21 一页 89 条全显示，Followin MCP N-197 已归档。每页条数不固定。
+`fetched_total` 仍进回执当哨兵：截断**不报错、简报看起来完全正常**，回执里 N 和看到的条数对不上，就说明它回来了——
+此时主进程在简报里写「list 腿：上游 N 条、看到 M 条」，并报 caveats 重开 N-197。
 
 ⚠️ **字段**：snake_case（`created_at` / `favorite_count` / `retweet_count` / `reply_count` / `view_count` 是字符串）；
 判 reply 用 `in_reply_to_status_id` 非空，没有 `isReply` / `inReplyToUserId` 了；作者名 `author.screen_name`。

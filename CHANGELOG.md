@@ -5,6 +5,11 @@ All notable changes to Followin Skills are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Entries are dated; the 1.x version numbers below the fold belonged to the retired npm package.
 
+## 2026-12-21 — N-197 复测已修，撤掉丢条规避
+
+- 生产端复测 `user_tweets`（3 个账号）、`list_tweets`、`tweet_replies`：不传 `limit` 时不再截到 20 条（list 一页 89 条、评论 43 条全显示），每页条数不固定；`user_tweets` 不再夹推荐账号对象，页间连续（Vitalik 12-15 那条找回）；带回复不再混别人的根推、也不吞自己的顶层推。N-197 与同一问题的 N-44 移入归档；显式传 `limit` 的行为没复测。评论接口首条是根推、混别的对话的广告推仍在（N-57）。
+- 同步：Twitter Workflow（engagement / performance-review / trend-scout / competitor-watch / topic-engine / twitter-ops）、Feed Manager stock-kol-watch 撤掉「每页最多 20 条」「条数按下限写」；`local_display_truncated` 计数和过滤推荐账号的代码保留当哨兵，正常为 0，再出现就按下限写并重开 N-197。「翻到底仍少于 `reply_count` = 折叠」没复测，仍不用。
+
 ## 2026-12-20 — Twitter 工具换上游（TwtAPI）适配
 
 - twitterapi.io 12-19 停服，Followin MCP 的 `twitter` 12-20 起改用 TwtAPI。生产端工具描述还没更新，以实测为准：`user_tweets` 只收 `user_id`（先 `user_info` 取 id）；字段改成 snake_case（`favorite_count` / `view_count`（字符串）/ `created_at` / `in_reply_to_status_id` / `author.screen_name`），`isReply` 等旧字段不再返回；`results` 统一为记录数组、游标统一在 `meta.filters_applied`；删掉 `list_timeline`、`user_mentions`、`batch_user_info`、`check_follow` 等 10 个 action，`search` 删掉 `time_range`。caveats 新增 N-196，旧推特条目逐条补「换上游后」现状。
