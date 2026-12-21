@@ -32,8 +32,8 @@ description: "Twitter 互动运营 — Outbound 抢热评换曝光 + Inbound 评
 | 用途 | 调用写法 |
 |---|---|
 | 某账号最新推文 | 两步：`twitter(action="user_info", user_name="X")` 取 `results[0].id`（id 不变，存进名单缓存），再 `twitter(action="user_tweets", user_id="<id>", include_replies=false)`——`user_tweets` 传 `user_name` 会直接报错（N-196①）。只留有 `text` 和 `author` 的记录（防御：12-20 曾夹过没有 `text` 的「推荐关注」账号对象，12-21 复测已不再出现，N-197 已归档）。🔴 **含转推**（`include_replies=false` 只滤回复）：转推的 `created_at` 是转发时刻、互动数却是原推的——实测自转推把 14h 前的旧帖伪装成 2.2h 的新帖、互动 102 照样过闸。筛选前剔 `retweeted_tweet` 非空；要评就去原推，窗口按 `retweeted_tweet.created_at` 算 |
-| 话题下高互动推文 | `twitter(action="search", query="关键词", query_type="Top")`。⚠️ Top 会混进旧帖和抽奖帖：返回后按 `created_at` 裁到本次窗口（`search` 已没有 `time_range` 参数），并剔抽奖 / 广告推 / giveaway 类帖（转发抽奖、送币、airdrop 领取这类）再挑 |
-| 按作者搜 | `twitter(action="search", query="from:X")`，只作补充。⚠️ 12-20 起 `search` 时常报 `twtapi error (code 502/50201)`，挂在哪类查询上会变（N-89）：失败重试一次，仍失败就记「这一路没跑」，不当 0 条；按作者拉以上面的 `user_tweets` 为准。没有 `time_range` 参数，窗口按 `created_at` 自己裁 |
+| 话题下高互动推文 | `twitter(action="search", query="关键词", query_type="Top")`。⚠️ Top 会混进旧帖和抽奖帖：返回后按 `created_at` 裁到本次窗口（12-21 晚起可传 `time_range`，服务端会按时间再过滤，自己再核一遍不费事），并剔抽奖 / 广告推 / giveaway 类帖（转发抽奖、送币、airdrop 领取这类）再挑 |
+| 按作者搜 | `twitter(action="search", query="from:X")`，只作补充。⚠️ 12-20 起 `search` 时常报 `twtapi error (code 502/50201)`，挂在哪类查询上会变（N-89）：失败重试一次，仍失败就记「这一路没跑」，不当 0 条；按作者拉以上面的 `user_tweets` 为准。要限定时间用 `time_range` 或同时给 `since:` / `until:`，⚠️ 只给 `until:` 翻页会提前断（N-89） |
 | 拉自己推文的评论 | `twitter(action="tweet_replies", tweet_id="...")`；`tweet_replies_v2` 是另一口径备选。🔴 **返回里会混入根推自身和广告推**——只保留 `in_reply_to_status_id` 等于原推 `tweet_id` 的直接回复（这一步同时剔掉根推、广告和楼中楼），否则虚增计数（12-21 实测一页 43 条里 6 条不是本对话，N-57）。12-20 的「一页只显示 20 条」12-21 复测已修（N-197 已归档），评论数不用再按下限写 |
 | 被 @ / 被提及 | `user_mentions` 已删（N-196④）。替代：`twitter(action="search", query="@你的用户名", query_type="Latest")`（同样可能 502，处理同上）；返回记录缺 `text` / `created_at` 时用 `tweets_by_ids` 回查（一次最多 20 个）；自家推文下的提及直接看 `tweet_replies` |
 | 评论者/KOL 影响力 | 评论记录自带 `author.followers_count`，够用就不再查；要更多资料用 `twitter(action="user_info", user_name="X")` 或 `user_by_id`。`batch_user_info` 已删，只能逐个查、每个扣 1 次额度 |
