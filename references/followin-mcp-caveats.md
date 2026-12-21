@@ -146,14 +146,15 @@
 - **字段改成 snake_case**：`created_at`、`favorite_count`（点赞，不叫 like）、`retweet_count`、`reply_count`、`quote_count`、`bookmark_count`、`view_count`（**字符串**，要转数字）、`conversation_id`、`in_reply_to_status_id`；作者是 `author.screen_name` / `author.followers_count`。旧的 camelCase 名全部读不到，脚本会静默读成 0 或空（N-196②）。
 - **判 reply** 用 `in_reply_to_status_id` 非空（没有 `isReply`、`inReplyToUserId`、`inReplyToUsername` 了）；判「回复自己」要回查父推作者。**判转推**用 `retweeted_tweet` 非空，`tweets_by_ids` 现在也带 `retweeted_tweet`（N-196②、N-53）。
 - **信封统一**：所有 action 的 `results` 直接是记录数组，游标统一在 `meta.filters_applied.next_cursor` / `has_next_page`，不再有 `results[0].data.tweets`（N-196③、N-93）。
-- **每页条数不固定、不再截断**（12-21 复测）：`user_tweets` 一页 16~20 条、`list_tweets` 89 条、`tweet_replies` 43 条，全部显示，没有 `local_display_truncated`，翻页前后衔接；不传 `limit` 时不再截到 20（显式传 `limit` 的行为未复测）。脚本里「只留有 `text` 和 `author` 的记录」「读截断告警」这两道防御保留，不再触发而已；万一又见到 `local_display_truncated`，按 N-197（已归档）的旧读法处理并重开该条。
+- **每页条数不固定、不再截断**（12-21 复测）：`user_tweets` 一页 16~20 条、`list_tweets` 89 条、`tweet_replies` 43 条，全部显示，没有 `local_display_truncated`，翻页前后衔接。`limit` 不再有 20 的上限：不传就是上游整页，传了只在本地截短（带 `showing M/N` 告警），截掉的翻页找不回，所以**拉推文不传 `limit`**；每次调用都扣 1 次额度（N-91）。脚本里「只留有 `text` 和 `author` 的记录」「读截断告警」这两道防御保留，不再触发而已；万一又见到 `local_display_truncated`，按 N-197（已归档）的旧读法处理并重开该条。
 - **账号状态**：不存在的 handle，`user_info` 返回 `results[0] = {"data":{}}`；封号返回 `results[0].data.user_results.result.__typename = "UserUnavailable"`、`unavailable_reason = "Suspended"`；正常账号返回带 `id` 的用户对象。判存活就看 `results[0].id` 是否存在（N-90）。
-- **`search`**：`time_range` 参数已删（传了报 schema 错误），时间过滤只能客户端按 `created_at` 做。🔴 **12-20 频繁报 `twtapi error (code 502/50201)`，挂在哪类查询上会变**：同一天两个会话先后测到「`from:` 挂、纯关键词通」和「纯关键词挂、`from:` 通」，13:10 左右四种写法全挂。所以任何 `search` 都按「随时可能 502」处理：失败重试一次，仍失败就记这一路没跑，不当 0 条、不据此写「没人发 / 没人提」，也不能当流程里的必经路径（N-89）。`@handle` 返回的记录有时缺 `text` / `created_at`，缺了就用 `tweets_by_ids` 回查。
+- **`search`**：`time_range` 参数已删（传了报 schema 错误），时间过滤只能客户端按 `created_at` 做。🔴 **12-20 频繁报 `twtapi error (code 502/50201)`，挂在哪类查询上会变**：同一天两个会话先后测到「`from:` 挂、纯关键词通」和「纯关键词挂、`from:` 通」，13:10 左右四种写法全挂。所以任何 `search` 都按「随时可能 502」处理：失败重试一次，仍失败就记这一路没跑，不当 0 条、不据此写「没人发 / 没人提」，也不能当流程里的必经路径（N-89）。12-21 复测 12 次没有 502、各种操作符都通，只有 1 次等了 15 秒返回 0 条不报错——0 条也要重试一次，上面的读法不变。`@handle` 返回的记录有时缺 `text` / `created_at`，缺了就用 `tweets_by_ids` 回查。
 - **已删的 action**：`user_mentions`、`batch_user_info`、`search_users`、`check_follow`、`list_timeline`、`tweet_thread`、`tweet_quotes`、`user_about`、`user_timeline`、`space_detail`。替代：搜账号用 `search(query_type="People")`；批量资料逐个 `user_info` 或 `user_by_id`；list 只剩 `list_tweets`；提及和关注关系没有等价接口（N-196④）。
-- 🔴 **`article` 拿不到长文正文**：只回一条推文记录（正文是「RT @… t.co 链接」这类一行字），长文内容要写「正文未取到」，不拿这一行当全文（N-198）。
-- **`tweet_replies`**：返回里混着根推自身和广告推（`conversation_id` 不是这条推的）。一级评论按 `in_reply_to_status_id == 根推 id` 筛（N-57）。
+- 🔴 **`article` 长文正文截在 2000 字**：12-21 起能拿到标题、开头和分块，但正文合计只到 2000 字（带 `content_truncated:true`，`detail` 也一样）；顶层 `text` 仍是「RT @… t.co」一行。需要全文时写明「只取到前 2000 字」，不据此概括全文（N-198）。
+- **`tweet_replies`**：首条是根推（工具描述写明返回「推文详情 + 对话」），还混着别的对话的广告推（`conversation_id` 不是这条推的）。一级评论按 `in_reply_to_status_id == 根推 id` 筛（N-57）。
 - **嵌套推文**：内嵌 author 现在带 `description`；仍只取顶层记录，不递归归集嵌套推文（N-94、N-92）。
-- **体积**：作者对象每条仍重复一份；瘦身靠小 `limit` 和客户端丢 `author`，`limit` 只能截短（N-99、N-91）。
+- **带回复拉推文**：`include_replies=true` 时别人的上文挂在 `in_reply_to_tweet` 下，顶层只有本人的推（12-21 Vitalik 16/16 本人，11 条带上文）；不是回复的推文直接不带 `in_reply_to_status_id` 键，读字段用 `.get`（N-196）。
+- **体积**：不截断之后整页变大，`list_tweets` 一页 89 条约 10 万字符、`tweet_replies` 43 条约 3.3 万，作者资料每条重复一份，concise 只省两成。在 Claude 里直接调 list 会超过单次返回上限、被写进文件：list 和评论走子 Agent 或脚本、落文件后 jq 取字段；别用 `limit` 瘦身（截掉的找不回）（N-99、N-91）。
 
 ## subscription
 
@@ -1288,6 +1289,7 @@ N-122 是 N-106 的范围扩大版（query 串里的 `*USD` 代码一律被丢�
 
 ### N-196 🔴 12-20 上游换成 TwtAPI：动作、参数、字段、信封全变 〔C〕
 - **背景**：twitterapi.io 12-19 永久停服（当天生产端 twitter 全部报 HTTP 410）；12-20 生产端与测试端都已切到 TwtAPI（报错前缀 `twtapi error`）。**生产端工具描述还是旧的**（仍写 `user_tweets: user_name or user_id`、`RETURNS: the raw twitterapi.io payload`），实际行为以测试端描述和下面实测为准。
+- **12-21 生产端描述已更新**（直读 `tools/list` 原文）：写明 TwtAPI、16 个动作、`user_tweets` 只收 `user_id`；`limit` 改为「不传就给整页，传了只在本地截短」（N-91）；`include_replies=true` 时别人的上文挂在 `in_reply_to_tweet` 下、不混进列表；`tweet_replies` 写明返回「推文详情 + 对话」；`article` 写明能拆转推 / 引用里的长文。`trends` 仍在描述里且带「全球趋势」示例（Q4 原定摘除，见 N-189⑧）。描述更新前就开着的 Claude 会话里看到的仍是旧描述，重开会话即可。另：不是回复的推文直接不带 `in_reply_to_status_id` 键，`tweets_by_ids` 的非转推也不带 `retweeted_tweet` 键（不是给 `null`），读字段一律用 `.get`。
 - **①** `user_tweets` 只收 `user_id`：传 `user_name` 报 `user_id is required for action "user_tweets"`。`user_info(user_name)` 的 `results[0].id` 就是 user_id（顺带完成存活检查）；新增 `username_to_user_id`（只回 id）、`user_by_id`。两者都扣 1 次额度。
 - **②** 字段对照（旧 → 新）：`createdAt` → `created_at`（格式不变，仍是 `Sat Dec 19 03:17:39 +0000 2026`）；`likeCount` → **`favorite_count`**；`retweetCount` / `replyCount` / `quoteCount` / `bookmarkCount` → `retweet_count` / `reply_count` / `quote_count` / `bookmark_count`；`viewCount`（整数）→ `view_count`（**字符串**，如 `"53217"`）；`conversationId` → `conversation_id`；`inReplyToId` → `in_reply_to_status_id`；`inReplyToUsername` 只有 `tweets_by_ids` 还带（叫 `in_reply_to_screen_name`），`user_tweets` 没有；`isReply`、`inReplyToUserId`、`isRetweet`、`isQuote`、`type`、`url`、`entities` 不再返回（concise 与 detail 一样）。作者对象：`userName` → `screen_name`，`followers` → `followers_count`，另有 `following_count`、`tweets_count`、`is_blue_verified`、`created_at`；`profile_bio` 没了，`description` 直接有值。`retweeted_tweet`、`quoted_tweet`、`content_truncated` 保留。
 - **③** 信封：所有 action 的 `results` 都直接是记录数组（推文、用户、趋势），`user_tweets` 不再是 `results[0].data.tweets`；游标统一在 `meta.filters_applied.next_cursor` / `has_next_page`（`user_info` 这类单条返回 `filters_applied:null`）。
@@ -1298,8 +1300,9 @@ N-122 是 N-106 的范围扩大版（query 串里的 `*USD` 代码一律被丢�
 
 ### N-197 → 已归档（12-21 复测已修，见「三、归档」）
 
-### N-198 🔴 `article` 拿不到长文正文 〔A〕
-- **现状**（12-20 约 13:00 生产端实测）：`article(tweet_id="2133685926874235072", verbosity="detail")` 只返回 1 条推文记录，`text` 是 `RT @varunshenoy_: https://t.co/…` 一行字，没有长文分块；同一条直连 TwtAPI 能拿到约 7,665 字正文。工具描述仍写 `article: tweet_id (long-form X Article blocks)`，返回不报错、不带 warning。
+### N-198 🔴 `article` 长文正文截在 2000 字 〔A〕
+- **12-21 部分修复**（生产端 `e5feca17…`）：同一条现在返回长文结构——`title`、`preview_text`、`blocks`（60 段）、`article_source:"retweet"`、`original_author` / `original_tweet_id`；但正文合计只到 2,000 字、带 `content_truncated:true`（原文约 7,665 字），`verbosity="detail"` 也一样，即 N-172 的单条 2000 字上限对长文同样生效。顶层 `text` 仍是「RT @… t.co」一行。**怎么读**：标题和开头可用；需要全文时写明「正文只取到前 2000 字」，不据此概括全文观点。修法在 Dev：`article` 的分块不受单条 2000 字上限约束。
+- **原记**（12-20 约 13:00 生产端实测）：`article(tweet_id="2133685926874235072", verbosity="detail")` 只返回 1 条推文记录，`text` 是 `RT @varunshenoy_: https://t.co/…` 一行字，没有长文分块；同一条直连 TwtAPI 能拿到约 7,665 字正文。工具描述仍写 `article: tweet_id (long-form X Article blocks)`，返回不报错、不带 warning。
 - **怎么读**：`article` 返回只有一行链接 / 转推前缀时，按「正文未取到」处理，不把这一行当长文内容摘要、不据此判断文章观点；需要正文的场景写明缺口，或请用户提供原文。修法在 Dev（透传上游的 article 分块）。
 - **依据**：12-20 规格实测（`docs/internal/x-provider-trial-2026-12-19/raw/followin-new/article.json`，不入库）。
 
@@ -1314,6 +1317,7 @@ N-122 是 N-106 的范围扩大版（query 串里的 `*USD` 代码一律被丢�
 - **12-20 换上游后（N-196④）**：`time_range` 参数已删，时间窗只能客户端按 `created_at` 滤。约 12:50 一组：带 `from:` / `to:` / `since:` 的查询全部报 `twtapi error (code 502/50201): System error`（生产端 6 次、测试端 2 次，Latest / Top 都一样），纯关键词、`$ETH`、`@handle`、`query_type="People"` 正常（`bitcoin` Latest 两次 502、Top 正常）。Latest 首屏仍是低粉营销帖（`ethereum` 两条 view 分别 2、1），Top 混着广告推（Blitz 一条 12-08 的推广 32 万浏览）。`@handle` 返回的记录缺 `text` / `created_at`。下面①~④是旧上游的记录。
 - **12-20 约 13:00 复测，结果与上一行相反**：纯关键词 `bitcoin`（Latest、Top 各一次）报 `twtapi error (code 502/50201): System error`；`from:KillaXBT`、`@KillaXBT` 各返回 20 条，记录都带 `text` / `created_at`，`@handle` 可以顶替已删的 `user_mentions`；`query_type="People"` 正常。同一天前后两组结果对不上，说明 502 落在哪类查询上会变，不能只按某一类去绕：任何 `search` 都要处理 502（记为失败，不当 0 条）。13:10 左右再测，`from:VitalikButerin`、`from:elonmusk`、`bitcoin`、`nvidia` 四个全部 502。另一会话 05:09 UTC（13:09 北京）直连复测 7 种写法（`bitcoin`、`BTC`、`from:KillaXBT`、`@KillaXBT`、`to:elonmusk`、带 `since:` 的、`ETF flows`）也全部 502。~~TwtAPI 直连搜 `BTC` 正常，问题在 Followin 侧~~（同日下午直连复测推翻，见下一行）。依据：`docs/internal/x-provider-trial-2026-12-19/Followin新版twitter接口规格.md` 及同目录 `raw/followin-new/search_from.json`、`search_mention.json`（不入库）。
 - **12-20 下午直连 TwtAPI 复测：502 是上游自己的**：同 10 条查询跑两遍，13:47 成功 5/20、14:01 首次 9/20（重试一次后 12/20），失败报 `code 502 / sub_code 50201 System error` 且照样计费。另有一种失败是约 0.6 秒返回 0 条、不报错（`from:VitalikButerin`、`ETF flows` 连续几次）。**怎么读**：经 Followin 搜到 0 条且没有 warning 时，不能直接判「没有推文」，重试一次；仍为 0 而该号按 `user_info` 的 `tweets_count` 看最近在发帖，记「搜索结果存疑」。依据：`docs/internal/x-provider-trial-2026-12-19/第3轮-搜索三家对比-2026-12-20.md`（不入库）。
+- **12-21 生产端复测：明显好转**。12 次查询（`bitcoin` Latest / Top、`$NVDA` Top、`from:VitalikButerin`、`from:elonmusk`、`to:VitalikButerin`、`@KillaXBT` 两次、`ETF flows`、`bitcoin since:2026-12-20`、`list:<id>`、`query_type="People"`）没有一次 502，11 次各回 20~25 条、约 2 秒；1 次是 `@KillaXBT` 等了 15.5 秒返回 0 条、不报错，隔几分钟重试回 20 条。单日样本，上面「失败重试一次、仍失败记这一路没跑」「0 条不报错要重试」的读法不变。依据：`5c366d0e…`（`to:`）及同轮探针。
 - **①** `time_range`：Top 模式完全不生效、无提示（10-12 `time_range="2d"` 返回 465–614 小时前的帖，还有约 1 年前的；`$NVDA` Top 10 条全是 10-02~10-11 的帖）。Latest 模式话题搜索基本生效（同日 2d 全部在 0.3 小时内），但按作者 `from:` 搜仍会越界（`from:followin_io_zh` + `1d`，10-12 最早一条 63.8 小时前，10-09 是 25.6 小时前）。合并原 N-189①。
 - **②** 默认 `query_type` 是 Latest，首屏是营销号、抽奖帖、低粉帖（10-12 粉丝中位数 1,722、最低 39）；Top 质量较好（中位数 15.4 万），但也不干净。10-10：Latest 下 `$SOL` 15 条里 13 条、`AAPL` 15 条里 10 条是垃圾（meme 合约推广、钓鱼链接、荐股群、诈骗回复），Top 下 `$BTC` 40% 是抽奖帖；同样 4 个查询走 `news(sources=["twitter"])`，垃圾 0 条。
 - **③**（10-12 已修）原记 Top 返回不带 `entities.symbols` ticker 标签；10-12 Top 20 条里 15 条带。
@@ -1322,7 +1326,8 @@ N-122 是 N-106 的范围扩大版（query 串里的 `*USD` 代码一律被丢�
 - 历史：08-13 原记①「`time_range` 被静默无视」，10-09 改成「部分生效」，10-12 按模式拆开：对 Top 来说原记成立。
 - **依据**：08-13 首记；10-10 `62c6cd21…`；10-12 `b55b1725…` / `17471040…` / `7e927f3d…`
 
-### N-91 `user_tweets`：没有 `count`，默认 20 条，`limit` 只能截短 〔C·已文档化〕
+### N-91 `user_tweets`：没有 `count`；`limit` 只能截短，不传就是整页 〔C·已文档化〕
+- **12-21 生产端实测**：`limit` 不再有 20 的上限，工具描述改为「不传（或 ≤0）返回上游整页，传了只在本地截短，截掉的翻页找不回」。Vitalik 一页上游 18 条：`limit=5` 回 5 条并告警 `showing 5/18 fetched records`（`735ab86a…`）；`limit=50` 回整页 18 条、无告警。每次调用都扣 1 次额度，与 `limit` 无关。**怎么读**：拉推文一律不传 `limit`；要省体积在客户端丢字段，别用 `limit` 截（截掉的找不回）。
 - **12-20 换上游后**：`user_tweets` 只收 `user_id`（N-196①）；上游一页 28 条（带回复 41 条），显示上限仍是 20，多出的丢掉，且混着推荐账号对象，见 N-197。**12-21 复测已修**：一页 16~20 条全是推文、无截断告警（N-197 已归档）。没有 `isReply` 了，判回复用 `in_reply_to_status_id`；游标在 `meta.filters_applied`。
 - **①** 传 `count` 硬报错（`unexpected additional properties ["count"]`）。默认一页 20 条；`limit`（默认 20、最大 20）只在本地截短，不改上游页大小，截掉的记录翻页也找不回（工具描述原文）。`limit=5` 实测生效，返回约 5–6 条，并提示 "showing 5/20 fetched"（09-23、10-09、10-12）。合并原 N-189⑥。
 - **②** 不带 `include_replies` 时 `isReply` 恒为 false（10-12 20/20），带上则是真值（N-172）。游标在 `results[0].next_cursor` / `results[0].has_next_page`；`has_next_page:true` 不保证下一页有数据，以空页为准（08-14）。
@@ -1332,13 +1337,14 @@ N-122 是 N-106 的范围扩大版（query 串里的 `*USD` 代码一律被丢�
 
 ### N-99 `user_tweets` 单页载荷大，`verbosity` 几乎不省 〔A〕
 - **12-20 换上游后**：作者对象仍每条一份（约 400 字符，比旧上游小）；N-99 里推荐的 `twitter search` + `from:` 现在时常报 502（N-89），不能当可靠替代。
+- **12-21 生产端实测：不截断之后整页变大**。`list_tweets` 一页 89 条 98,414 字符（`8f315e708…`，detail 12.8 万）；`tweet_replies` 43 条 3.3 万；带回复的 `user_tweets` 16 条 3.3 万（别人的上文挂在 `in_reply_to_tweet` 下）；不带回复 18 条 2.3 万（detail 2.8 万）。concise 只比 detail 省两成左右，大头是每条重复的作者资料。在 Claude 里直接调，list 一页会超过单次返回上限、被写进文件。**怎么读**：list 和评论走子 Agent 或脚本，落文件后用 jq 取需要的字段；不要靠 `limit` 瘦身（N-91，截掉的找不回）。修法在 Dev：作者资料去重，或加只返回指定字段的参数。
 - **现状**（10-12 复测）：Kobeissi 一页 20 条 70,072 字符，author 对象（约 1,400 字符）每条复制一份；`verbosity="concise"` 只少 7%（64,968），因为它只截正文、不压缩 author。带回复的页更大（N-172：约 12 万字符）。10-09 `limit=5` + concise 仍有 4.4 万字符。
-- **怎么读**：瘦身靠小 `limit`，再由客户端丢掉 `author` 和 `quoted_tweet`；`limit` 只能截短、截掉的翻页找不回（N-91）。只想知道「某账号最近说了什么」，用 `twitter search` + `from:<handle>`（时间窗见 N-89①）。`news(sources=["twitter"], query="<handle>")` 的本人发帖那一路不稳定：11-05 同样 30 天，DrNHJ 返回 50 条本人帖，TheValueist 只有 3 条、Beth_Kindig 只有 2 条，而两人近 5 天在 X 上各发了 23、9 条带 `$NVDA` 的帖（`66c90674…` / `0a5da261…` / `18db0ad2…`，与 N-193 可能同源）；用它只作补充，只留 `kol_info.name` 等于目标账号的行（「提到他」那一路约 81% 无关，10-10）。
+- **怎么读**：~~瘦身靠小 `limit`~~（12-21 起不推荐，见上一行），由客户端丢掉 `author` 和 `quoted_tweet`；`limit` 只能截短、截掉的翻页找不回（N-91）。只想知道「某账号最近说了什么」，用 `twitter search` + `from:<handle>`（时间窗见 N-89①）。`news(sources=["twitter"], query="<handle>")` 的本人发帖那一路不稳定：11-05 同样 30 天，DrNHJ 返回 50 条本人帖，TheValueist 只有 3 条、Beth_Kindig 只有 2 条，而两人近 5 天在 X 上各发了 23、9 条带 `$NVDA` 的帖（`66c90674…` / `0a5da261…` / `18db0ad2…`，与 N-193 可能同源）；用它只作补充，只留 `kol_info.name` 等于目标账号的行（「提到他」那一路约 81% 无关，10-10）。
 - 历史：08-17 原记「twitter 没有 `verbosity`」「不能用 `sources` 缩范围（N-8）」，均已不成立（N-172、N-112②）。
 - **依据**：08-17 首记（77,183 字符）；10-09 `b4646745…`；10-12 `78b7f4e6…` / `85f0b9b2…`
 
 ### N-172 twitter 的 `verbosity` 只截正文 〔C·已文档化〕
-- **12-20 换上游后**：verbosity 仍只截正文（concise 200 字、detail 2000 字，截断带 `content_truncated:true`）；`isReply` 已不存在，回复看 `in_reply_to_status_id`（N-196②）。
+- **12-20 换上游后**：verbosity 仍只截正文（concise 200 字、detail 2000 字，截断带 `content_truncated:true`；12-21 实测 `article` 长文同样截在 2000 字，见 N-198）；`isReply` 已不存在，回复看 `in_reply_to_status_id`（N-196②）。
 - **现状**（10-12 复测）：推文正文按 `verbosity` 截：concise 200 / standard 600（默认）/ detail 2000 字，嵌套推文正文同样截，截断时带 `content_truncated:true`；与条数（`limit`）无关，也不压缩 author（N-99）。`include_replies=true` 时 `isReply` 是真值（elonmusk 20 条里 11 条 `isReply:true`），这一页 120,588 字符（10-08 记 9~17 万）。
 - **怎么读**：拉 KOL 推文要全文就传 `verbosity="detail"`；体积控制见 N-99，条数与 `limit` 见 N-91。
 - **依据**：10-08 `cbf320c9…`；10-12 `dc52e047…`
@@ -1363,7 +1369,7 @@ N-122 是 N-106 的范围扩大版（query 串里的 `*USD` 代码一律被丢�
 - **依据**：07-30 首记；10-12 `d28bca8b…` / `a28bb28a…`
 
 ### N-57 `tweet_replies`：含楼中楼；返回数少于 `replyCount` 多半是分页 〔C〕
-- **12-20 换上游后**：根推自身又混进来了（首条就是根推），还混着广告推（`conversation_id` 不是这条推的，如一条 12-09 的推广帖 484 万浏览）；12-20 一页上游 43 条只显示 20 条（N-197）；**12-21 起 43 条全显示**（`06a39492…`），根推和广告推仍在（43 条里 6 条非本对话）。一级评论按 `in_reply_to_status_id == 根推 id` 筛，影响力用 `author.followers_count`。
+- **12-20 换上游后**：根推自身又混进来了（首条就是根推），还混着广告推（`conversation_id` 不是这条推的，如一条 12-09 的推广帖 484 万浏览）；12-20 一页上游 43 条只显示 20 条（N-197）；**12-21 起 43 条全显示**（`06a39492…`），根推和广告推仍在（43 条里 6 条非本对话）。12-21 工具描述写明返回「推文详情 + 对话」，首条是根推属设计；广告推不属于本对话，仍算缺陷（修法在 Dev：服务端剔掉 `conversation_id` 不符的记录）。一级评论按 `in_reply_to_status_id == 根推 id` 筛，影响力用 `author.followers_count`。
 - **①** 原记「根推自身混进 replies」10-12 两次都没复现（20 条全是 `isReply:true`）。
 - **②** 混有楼中楼：`inReplyToId` 不等于根推，20 条里 3–4 条（合并原 N-189③）。
 - **③** 返回数少于 `replyCount` 多半是没翻完，不是折叠：replyCount 110 时首页 20 条、`has_next_page:true`；分页字段在 `meta.filters_applied`。
@@ -1418,9 +1424,9 @@ N-122 是 N-106 的范围扩大版（query 串里的 `*USD` 代码一律被丢�
 - **③** `tweet_replies` 首页混入原推：10-12 未复现；楼中楼仍在，见 N-57。
 - **④** `list_timeline` 每页上游取回 49~88 条只显示 20 条，其余不可追回；游标在 `meta.filters_applied`：见 N-44（10-12 复现）。12-20 `list_timeline` 已删，`list_tweets` 同样问题更重（20/99），见 N-197；12-21 已修（一页 89 条全显示，N-44 / N-197 已归档）。
 - **⑤** 新闻热榜条目的时间是刷新时间，不是首报时间：见 N-146①（10-12 RSR 例）。
-- **⑥** `twitter` 有 `limit`（最大 20，只能截短，截掉的翻页找不回）：已实测生效（09-23 `b4169dc3…`、10-09 `b4646745…`），见 N-91。
+- **⑥** `twitter` 有 `limit`（只能截短，截掉的翻页找不回）：已实测生效（09-23 `b4169dc3…`、10-09 `b4646745…`），见 N-91。12-21 起不再有「最大 20」，不传就是整页。
 - **⑦** 不存在的 handle：`user_info` 返回 `user not found`、`user_tweets` 为空、`from:` 搜索 0 条，见 N-90（10-12 复现）。12-20 换上游后改为 `results[0] = {"data":{}}`，见 N-90 首行。
-- **⑧**（新增，09-16 实测）`twitter` 的 `trends` 全球榜 30 条全是零食、偶像、明星一类，零金融相关，还占 twitter 额度；Q4 已决定从描述里摘除。不调用，热点从 news 趋势模式取（N-146）。证据 `e9a16eba…`。
+- **⑧**（新增，09-16 实测）`twitter` 的 `trends` 全球榜 30 条全是零食、偶像、明星一类，零金融相关，还占 twitter 额度；Q4 已决定从描述里摘除。不调用，热点从 news 趋势模式取（N-146）。证据 `e9a16eba…`。12-21 生产端描述仍列着 `trends`，还带「全球趋势」示例，没摘。
 - **依据**：10-09 审计记录；10-12 `7e927f3d…` / `a28bb28a…` / `2d35f758…`
 
 **补充**
@@ -1480,7 +1486,7 @@ N-122 是 N-106 的范围扩大版（query 串里的 `*USD` 代码一律被丢�
 
 ### N-197 每页丢条，`user_tweets` 还夹着推荐账号 ✅ 12-21 确认已修
 - **12-21 生产端复测**（单日样本，回退就重开本条）：① 不再截到 20 条、没有 `local_display_truncated`：`list_tweets` 一页 89 条、`tweet_replies` 43 条全部显示（`d9158a6c…` / `06a39492…`）；② `user_tweets` 只剩推文，不再夹账号资料：Vitalik 不带回复一页 18 条、马斯克 20 条、带回复 16~20 条，全是本人推（`93326146…` / `d4ccd746…`）；③ 翻页衔接：Vitalik 第 1 页到 12-13 12:20、第 2 页从 12-12 11:08 接上，12-15 04:27 那条（`2132693883742249316`）回来了；马斯克两页间隔 48 分钟；④ `include_replies=true` 不再混别人的根推，也没再吞本人顶层推：jukan05 / 马斯克 / Vitalik 三个号带回复页与不带回复页按重叠时段对比，不带回复页里的推 10 / 11 / 5 条，带回复页一条不缺（`a4325974…`；12-20 jukan05 一页曾缺 6 条，见规格文档 §3 3b）。
-- **仍在、不属于本条**：`tweet_replies` 首条是根推、混广告推（43 条里 6 条非本对话），见 N-57。显式传 `limit` 的行为未复测。
+- **仍在、不属于本条**：`tweet_replies` 首条是根推、混广告推（43 条里 6 条非本对话），见 N-57。显式传 `limit` 同日补测：只在本地截短并告警，属设计行为，见 N-91。
 - **规避动作**：客户端「只留有 `text` 和 `author` 的记录」「读截断告警计下限」保留，现在只是不触发；本机 KillaXBT / AI-Watch 补拉不带回复页的开关先留着，按日志里「另补 N 条」连续几天为 0 再关。
 - 历史（12-20 原条目）：
   - **①** 上游一页取回的记录多于 20 条，MCP 最多显示 20 条（`limit` 上限 20），其余丢弃，下一页游标从上游下一页开始，丢的那些翻页找不回。返回带 `warnings[].reason = "local_display_truncated"`，`message` 写 "showing 20/N fetched records"。12-20 实测 N：`user_tweets` 默认 28、`include_replies=true` 41；`list_tweets` 99；`tweet_replies` 43、`tweet_replies_v2` 42；`search` 20~25；`followers` 20。旧上游只有 list 有这个问题（N-44），现在推文时间线和评论全中。

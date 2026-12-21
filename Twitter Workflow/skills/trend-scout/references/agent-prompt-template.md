@@ -106,6 +106,9 @@ jq 变量只用 as，不用 $ENV。
 `fetched_total` 仍进回执当哨兵：截断**不报错、简报看起来完全正常**，回执里 N 和看到的条数对不上，就说明它回来了——
 此时主进程在简报里写「list 腿：上游 N 条、看到 M 条」，并报 caveats 重开 N-197。
 
+⚠️ **整页变大**：不截断之后一页约 10 万字符（12-21 实测 89 条 98,414 字符，detail 12.8 万），超过单次返回上限会被写进文件——
+按返回里给的文件路径用 jq 读，别当「返回为空」。**不要传 `limit` 瘦身**：它只在本地截短，截掉的翻页找不回（caveats N-91 / N-99）。
+
 ⚠️ **字段**：snake_case（`created_at` / `favorite_count` / `retweet_count` / `reply_count` / `view_count` 是字符串）；
 判 reply 用 `in_reply_to_status_id` 非空，没有 `isReply` / `inReplyToUserId` 了；作者名 `author.screen_name`。
 
