@@ -32,7 +32,7 @@ twitter(action="user_tweets", user_id="<id>", include_replies=true)
 ```
 
 > 🔴 **2026-12-20 换上游后的变化**（Followin MCP N-196；②③ 属 N-197，12-21 复测已修、已归档）：
-> ① `user_tweets` 只收 `user_id`，传 `user_name` 直接报错；
+> ① `user_tweets` 12-20 起只收 `user_id`；12-21 晚起传 `user_name` 也行（服务端换算），已有 id 照传 id；
 > ② 12-20 `include_replies=true` 的一页里混过**别人的根推**和「推荐关注」账号对象；12-21 复测不再出现，但按 `author.id` 过滤照留（防御，成本为零）；
 > ③ 12-20 上游一页 41 条只显示 20 条；12-21 复测不再截断、页间连续。仍每页查 `local_display_truncated`：出现才在报告写「本周丢 X 条」、条数类指标按下限。
 > 字段是 snake_case：`created_at` / `favorite_count`（点赞）/ `retweet_count` / `reply_count` / `bookmark_count` / `view_count`（字符串，先转数字）。

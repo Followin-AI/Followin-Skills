@@ -299,7 +299,7 @@ FAIL 必须补做，**不准下传 topic-engine**。建议固化成脚本 + 一�
 > 于是一天里出现**第二个**突发事件时，事件 1 的候选会被静默归到事件 2 名下——
 > 归组错了，后续的跨轮追踪、弧线计数、回填全跟着错。
 > 共享文件只当"当前最新事件"的指针用；**归属关系落在候选自己身上**。
-工具：`twitter(action="search", query=…, query_type="Latest")`（最有价值；`search` 已没有 `time_range` 参数，按 `created_at` 自己核窗口；12-20 起时常报 502，挂在哪类查询上会变（N-89）：失败重试一次，仍失败就靠下面几路，不当「没人在聊」）+ 主 list 关键词过滤 + 当事人 `user_tweets`（先 `user_info` 拿 id）+ `tweet_replies` 看反应（`tweet_quotes` 已删） + 相关 metrics + media news。**keyword 拆 2-3 个独立词并行，禁 AND 长 query**——零结果本身是信号（抢先窗口仍在）。≥2 源确认才标"已验证"。SLA 5 分钟。
+工具：`twitter(action="search", query=…, query_type="Latest")`（最有价值；`search` 已没有 `time_range` 参数，按 `created_at` 自己核窗口；12-20 起时常报 502，挂在哪类查询上会变（N-89）：失败重试一次，仍失败就靠下面几路，不当「没人在聊」）+ 主 list 关键词过滤 + 当事人 `user_tweets`（`user_name` 或 `user_id`）+ `tweet_replies` / `tweet_quotes` 看反应（`tweet_quotes` 12-21 晚恢复） + 相关 metrics + media news。**keyword 拆 2-3 个独立词并行，禁 AND 长 query**——零结果本身是信号（抢先窗口仍在）。≥2 源确认才标"已验证"。SLA 5 分钟。
 
 ## 9. 信号不足 / 维护
 

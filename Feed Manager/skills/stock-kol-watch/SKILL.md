@@ -157,8 +157,8 @@ grep -nE "回顾（[0-9]{4}-[0-9]{2}-[0-9]{2} prompt）" "$VAULT/Decisions-Journ
 mcp__followin__twitter(action="user_tweets", user_id="<user_id>", include_replies=false, verbosity="detail")
 ```
 
-⚠️ **`user_tweets` 只认 `user_id`**（2026-12-20 起，twitter 上游换成 TwtAPI）：传 `user_name` 直接报 `user_id is required for action "user_tweets"`。roster 里每个账号的 `user_id` 只查一次：`mcp__followin__twitter(action="username_to_user_id", user_name="<handle>")` → `results[0].user_id`（或 `user_info` 的 `results[0].id`，顺带确认账号状态），写回 roster 的 `user_id` 列，以后直接用；id 不随改名变化。查不到 id（`user_info` 的 `results[0]` 没有 `id`）= 账号不存在 / 封号，覆盖表标 ❌ 并写明原因。
-⚠️ **返回格式也变了**：`results` 直接是记录列表（字段是 `created_at` / `author.screen_name` / `favorite_count` 这类 snake_case），里面还**夹着账号资料记录**（没有正文，实测一页 20 个位置里多达 10 个）。不要自己读 JSON——一律交给 Step 3 脚本，它会转换格式并剔掉这些记录。
+⚠️ **`user_tweets` 传 `user_id`**（2026-12-20 起 twitter 上游换成 TwtAPI 时只认 id；12-21 晚起传 `user_name` 也行，服务端换算、不多扣额度，但传 id 最稳）。roster 里每个账号的 `user_id` 只查一次：`mcp__followin__twitter(action="username_to_user_id", user_name="<handle>")` → `results[0].user_id`（或 `user_info` 的 `results[0].id`，顺带确认账号状态），写回 roster 的 `user_id` 列，以后直接用；id 不随改名变化。查不到 id（`user_info` 的 `results[0]` 没有 `id`）= 账号不存在 / 封号，覆盖表标 ❌ 并写明原因。
+⚠️ **返回格式也变了**：`results` 直接是记录列表（字段是 `created_at` / `author.screen_name` / `favorite_count` 这类 snake_case），12-20 还夹过账号资料记录（12-21 已修，脚本仍会剔）。不要自己读 JSON——一律交给 Step 3 脚本，它会转换格式并剔掉这些记录。
 
 ⚠️ **`verbosity="detail"` 必传**（2026-10-08 实测）：不传默认 `standard`，**推文正文截在 600 字**——某宏观账号 20 条里 8 条停在 600 字、话说一半（同一条 detail 下 1045 / 1359 / 1753 字）。`detail` 上限 2000 字，仍可能截；被截的推文带 `content_truncated: true`（嵌套的被引原文被截也会让外层带这个标），Step 3 脚本会标 `[⚠️截断]`。detail 下仍截断的，关键数字回原推 URL 核对。（2026-10-08 正式端实测：接受 `verbosity="detail"`，返回 `meta.verbosity:"detail"`，5 个账号单页 9.1–15.1 万字符；29 条窗口内推文只有 1 条本人正文停在 2000 字。若你的端点报 `unexpected additional properties ["verbosity"]`，说明它还没这个参数，去掉重拉，并用 Step 3 的截断计数确认正文没被截。）
 

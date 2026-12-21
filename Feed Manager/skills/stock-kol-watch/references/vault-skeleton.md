@@ -24,7 +24,7 @@ note: 你的关注名单。starter + 建/评/养方法见 references/account-ros
 | @你的账号2 | （首次拉取时回填） | 宏观 | A | ... |
 
 > 至少保留 1-2 个稳定唱空/质疑的账号，避免全员看多。
-> `user_id` 列：拉推文只认数字 id（SKILL Step 2）。空着的账号首次拉取前用 `username_to_user_id` 查一次写回，之后不用再查。
+> `user_id` 列：拉推文传数字 id 最稳（SKILL Step 2；12-21 晚起用户名也能用）。空着的账号首次拉取前用 `username_to_user_id` 查一次写回，之后不用再查。
 ```
 
 ## Portfolio.md — 持仓总览（含挂单小表 + Risk Budget）

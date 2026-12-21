@@ -10,6 +10,8 @@ Entries are dated; the 1.x version numbers below the fold belonged to the retire
 - 生产端复测 `user_tweets`（3 个账号）、`list_tweets`、`tweet_replies`：不传 `limit` 时不再截到 20 条（list 一页 89 条、评论 43 条全显示），每页条数不固定；`user_tweets` 不再夹推荐账号对象，页间连续（Vitalik 12-15 那条找回）；带回复不再混别人的根推、也不吞自己的顶层推。N-197 与同一问题的 N-44 移入归档；显式传 `limit` 的行为没复测。评论接口首条是根推、混别的对话的广告推仍在（N-57）。
 - 同步：Twitter Workflow（engagement / performance-review / trend-scout / competitor-watch / topic-engine / twitter-ops）、Feed Manager stock-kol-watch 撤掉「每页最多 20 条」「条数按下限写」；`local_display_truncated` 计数和过滤推荐账号的代码保留当哨兵，正常为 0，再出现就按下限写并重开 N-197。「翻到底仍少于 `reply_count` = 折叠」没复测，仍不用。
 - 同日补测其余 twitter 问题：生产端工具描述已更新为 TwtAPI 版；`limit` 不再有 20 的上限，不传就是整页、传了只在本地截短（N-91），拉推文不传 `limit`；`search` 12 次没有 502，只有 1 次慢返回 0 条（N-89）；`article` 能拿到标题和分块但正文截在 2000 字（N-198 部分修复）；整页变大，`list_tweets` 一页约 10 万字符（N-99，trend-scout list 模板补读文件的提示）；`tweet_replies` 首条根推属设计、广告推仍在（N-57）；`trends` 仍在描述里（N-189⑧）。
+- 12-21 晚 Dev 第一轮修复后验收（生产端约 110 次调用）：长文 `article` 返回全文、不受 `verbosity` 影响（N-198 归档）；搜索能翻到第 4~6 页、20 页记录都不缺字段（N-89）；新增 `payload="compact"`，list 一页 6.7 万字符、未到 6 万目标（N-99）；`user_tweets` 等四个动作收用户名或 id、查无此人不再报 502（N-196①、N-90）；评论剔掉广告推（N-57）；透传外链、媒体、cashtag、推文链接（N-196②、N-46）；恢复 `tweet_quotes` / `tweet_thread`；描述摘掉 `trends`（N-189⑧）。
+- 同步：stock-kol-watch、performance-review、trend-scout 里「`user_tweets` 只收 `user_id`」「`tweet_quotes` 已删」改为现行写法；`tools/sweep-check.sh` 不再拦 `tweet_thread` / `tweet_quotes` 和 `user_tweets` 传用户名。
 
 ## 2026-12-20 — Twitter 工具换上游（TwtAPI）适配
 

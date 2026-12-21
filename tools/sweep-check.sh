@@ -27,11 +27,11 @@
 #         不传 country，客户端过滤代码；重点标的用 next_earnings_estimate.date 核对。
 #   (g) news 搜索（query 非空）带 asset_type="tradfi"
 #       → 召回下降且挡不住加密噪音（N-145）。只在趋势模式（query=""）传。
-#   (h) twitter 旧写法（N-196）：user_tweets(...) 里传 user_name=、已删 action（list_timeline / user_mentions /
-#       batch_user_info / check_follow / search_users / tweet_thread / tweet_quotes / user_about / user_timeline /
-#       space_detail）、twitter(...) 传 time_range= / user_ids= / target_user_name= / space_id=（参数白名单外，整个请求被拒）、旧 camelCase 字段（likeCount / viewCount / retweetCount /
+#   (h) twitter 旧写法（N-196）：已删 action（list_timeline / user_mentions /
+#       batch_user_info / check_follow / search_users / user_about / user_timeline /
+#       space_detail；tweet_thread / tweet_quotes 与 user_tweets 传 user_name 12-21 晚已恢复，不再拦）、twitter(...) 传 time_range= / user_ids= / target_user_name= / space_id=（参数白名单外，整个请求被拒）、旧 camelCase 字段（likeCount / viewCount / retweetCount /
 #       replyCount / isReply / inReplyToId / inReplyToUserId / inReplyToUsername / createdAt / author.userName）
-#       → user_tweets 先 user_info 取 id 再传 user_id；字段用 favorite_count / view_count / created_at /
+#       → 字段用 favorite_count / view_count / created_at /
 #         in_reply_to_status_id / author.screen_name。只拦 .md；脚本里兼容旧导出的读法不受影响。
 # (e)(f)(g)(h) 只看同一行里写全的调用式；跨行拆开写的调用拦不到。
 # 该行同时含"这是反例 / 实测记录"的标记之一则放行（见 MARKER）。
@@ -51,7 +51,7 @@ BAD_FIELD='beat_miss|latest_quarter|WTREGEN'
 CAL_ECON='metrics\([^)]*economic calendar[^)]*\)'
 CAL_EARN='metrics\([^)]*earnings calendar[^)]*\)'
 NEWS_SEARCH='news\(query="[^"]+"[^)]*\)'
-TW_OLD='\b(list_timeline|user_mentions|batch_user_info|check_follow|search_users|tweet_thread|tweet_quotes|user_about|user_timeline|space_detail|likeCount|viewCount|retweetCount|replyCount|quoteCount|bookmarkCount|isReply|inReplyToId|inReplyToUserId|inReplyToUsername|conversationId|createdAt|profile_bio)\b|author\.(userName|followers\b)|results\[0\]\.(data\.tweets|next_cursor)|user_tweets"?[^)]*user_name=|twitter\([^)]*(time_range|user_ids|target_user_name|space_id)='
+TW_OLD='\b(list_timeline|user_mentions|batch_user_info|check_follow|search_users|user_about|user_timeline|space_detail|likeCount|viewCount|retweetCount|replyCount|quoteCount|bookmarkCount|isReply|inReplyToId|inReplyToUserId|inReplyToUsername|conversationId|createdAt|profile_bio)\b|author\.(userName|followers\b)|results\[0\]\.(data\.tweets|next_cursor)|twitter\([^)]*(time_range|user_ids|target_user_name|space_id)='
 
 MODE="${1:-}"
 if [ "$MODE" = "--worktree" ]; then DIFF="git diff"; else DIFF="git diff --cached"; fi
