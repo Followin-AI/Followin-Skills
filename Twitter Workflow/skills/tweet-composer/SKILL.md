@@ -210,7 +210,6 @@ breaking_ip_hook / breaking_ticker / breaking_magnitude: true|false
   ⚠️ **不要退而去别处找数字**：§二 上方的时段表（合计 4–5 条）是配比建议不是上限，
   §七「不刷屏」是刷屏红线不是日目标（不带数字），engagement §3.1 的「1–2 条」是它自己那套日类型分级。
   拿任何一个当日上限都是**用一个用户没确认过的数字去砍真实的稿子**。
-  「普通日 / 重大日 / 突发日」这个三档分级是本文件曾经自己编的，operations-plan 里没有，已删。
   处理方式**和 §0.5 那两处阈值不同**——它们是质量类（漏掉只是稿子差点，放行是对的），
   **日上限是量类**：漏掉的后果不是稿子差，是无节制发帖。而 `twitter-ops` §0 已经把
   operations-plan §二 列为**必填阻塞项**，两条路径不该给出相反结论。
@@ -218,10 +217,8 @@ breaking_ip_hook / breaking_ticker / breaking_magnitude: true|false
   拿到就执行叫停，**不编默认值，也不无限制放行**。
   ⚠️ 这不违反「阈值缺失不执行破坏性动作」——那条管的是**质量阈值**，
   这里缺的是**必填配置**，配置缺失就该问，不该猜也不该跳。
-  > 「达不到预期曝光门槛的素材不发」这条已删——`曝光门槛` 全仓只出现在这一行，
-  > 没有任何文件定义它。**破坏性动作不许建在自己编出来的阈值上**（同 §0 那条原则）。
 - **ER 预判**：内容类型历史基线的真实槽位在 `twitter-ops/references/voice-guide.md` §高表现内容模式
-  （`audience-profile.md` 里 `ER` / `基线` 均 0 命中，原先指错了文件）。
+  （不在 `audience-profile.md`）。
   出厂是 `[待数据填充]`，**跑过 `performance-review` 才有值**；
   没值时只标「ER 基线未配置，未做该项预判」，不改稿。
 - **时段**：Thread 与主力推文各放黄金窗口（`twitter-ops/references/content-calendar.md`）；放大器 = 话题劫持 2-3h 窗口 / Thread 末条 @ 1-2 个相关 KOL

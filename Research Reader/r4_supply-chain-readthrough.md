@@ -46,11 +46,9 @@ args: ticker(必填)
 > 🔄 **2026-10-05 复测：2330.TW 的"零 mention"是代码选择造成的。** 同日查 `TSM`（ADR）得 **subject 0 / mention 26**（翻 3 页至尽头）；查 `2330.TW` 得 subject 10 / mention 0（首页）。两边报告互不重叠，解析层不会把一个展开成另一个。
 > 台积电这类双重上市枢纽，**换 ADR 代码就能拿到整条链**——见参数表的说明。
 
-**根因**：**10 篇单页硬顶是 subject 与 mention 共享的**（N-38）。台积电的专题报告太多，首页 10 个名额全被 subject 占满，
-🔄 **2026-08-12 起可解**：翻页即可取到被挤到后面的 mention（N-81），本节的"空手"结论仅适用于只取首页的情况。原文照录——
-mention 一篇都挤不进来——而产业链信息全在 mention 里。
+**根因**：**10 篇单页硬顶是 subject 与 mention 共享的**（N-38）。上表是只取首页的结果；翻页可以取到后面的 mention（N-81）。
 
-**所以：被专题覆盖淹没的标的，恰恰拿不到产业链视角。**
+**所以：只看首页，被专题覆盖淹没的标的拿不到产业链视角。**
 真正高产的是**有覆盖但没刷满 10 篇**的标的（INTC 型）。
 
 > 📌 **不要用榜单排名挑标的跑本 Skill。** 榜单排名越高，越可能是 2330.TW 那种"全是 subject、零 mention"的形态。
@@ -84,7 +82,7 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 **先看 `mention_report_returned_count` 与 `meta.pagination["fundamentals.research_reports"].has_more`**（⚠️ 键名本身含点，不是 `meta.pagination.has_more`——N-142；2026-10-08 实测 AVGO 同）：
 
 - **还有下一页**（`has_more: true`）→ 带 `cursor=<同一对象里的 next_cursor>` 原参数重查，**每页 1 额度**（实测 TSM 3 页到尽头 = 3 额度）。mention 为 0 时也先翻，不要直接降级
-- **停翻条件（按日期下限，先到者为准）**：① `has_more: false`（到尽头）；② 本页最旧一张卡（**不分层**）的 `report_date` **早于今天 − 30 天**；③ **已满 5 页**。10-15 起 subject 与 mention 混排按日期倒序（N-142），任一张卡的日期都能用；带了 `time_range="30d"` 时服务端已截掉更早的卡，② 实际不会触发，留作漏传窗口时的兜底。（旧写法「只看 mention 日期、本页没有 mention 时 ② 不适用」是 subject 优先排序下的补丁，已作废）
+- **停翻条件（按日期下限，先到者为准）**：① `has_more: false`（到尽头）；② 本页最旧一张卡（**不分层**）的 `report_date` **早于今天 − 30 天**；③ **已满 5 页**。10-15 起 subject 与 mention 混排按日期倒序（N-142），任一张卡的日期都能用；带了 `time_range="30d"` 时服务端已截掉更早的卡，② 实际不会触发，留作漏传窗口时的兜底。
 - **翻到尽头（或到页数上限）后 mention 仍为 0** → 走**降级分支**（见步骤 5），只能从 subject 报告的 `detail.catalysts[]` 里捞跨标的节点，产出很少。照实说明，并写明是「近 30 天无 mention」。
 - **mention ≥ 1** → 正常流程。口径声明写「已翻 P 页 / 共 N 篇」；因 ② 停的写「已翻 P 页，mention 已覆盖近 30 天」，因 ③ 停的写「已翻 5 页，未到尽头，mention 只覆盖近 N 天（<最早 mention 日期> 之后）」——被大量提及的票接受这个结果，照实写
 - ⚠️ **没翻到尽头时，缺的是更早的报告——mention 和 subject 都缺**：10-15 起跨层按日期倒序（N-142），没翻到的是窗口内更早日期的全部卡，【本标的单家读数】里的 subject 篇数也是下界。2026-10-15 实测 NVDA（30d）：5 页 50 张只覆盖 10-07~10-13（subject 1：UBS 10-09 TP 300；mention 49），第 5 页仍 `has_more:true`（`fedc5731` … `1c3b2625`，5 额度）。旧情形（10-15 前 subject 全部排完再排 mention）：2026-10-08 实测 AVGO：首页 subject 6 + mention 4，3 页拿到 mention 24 篇、只覆盖 09-18~10-05，第 3 页仍 `has_more: true`——旧的 3 页上限对被大量提及的票只够两周半，所以改成按日期下限。口径声明写明 mention 的日期下限

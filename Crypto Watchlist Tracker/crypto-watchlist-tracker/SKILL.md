@@ -62,7 +62,7 @@ If automation is unavailable, run one report immediately and say that no recurri
 
 ## Followin data workflow
 
-Followin is the primary evidence layer. Explicitly use `asset_type="crypto"` for `metrics` and `signal`. `news` entity searches also accept `asset_type="crypto"` (re-tested against production on 2026-10-01; the earlier zero-result behaviour no longer reproduces), so pass it to keep same-name equities out — but it does not remove plain-word matches (2026-10-08 实测：`HYPE Hyperliquid` still returned a Seeking Alpha “AI drug discovery hype” stock article with `entity_filter_applied:true`), so the relevance check in step 2 still applies. Batch no more than five symbols per structured call and compare returned symbols with the requested batch: a watchlist symbol missing from a batch response is usually silent (`status:"ok"`, no warning).
+Followin is the primary evidence layer. Explicitly use `asset_type="crypto"` for `metrics` and `signal`. For `news` searches omit `asset_type`: results are identical with or without `"crypto"`, and it does not keep same-name equities or plain-word matches out (N-145; 2026-10-08 实测：`HYPE Hyperliquid` still returned a Seeking Alpha “AI drug discovery hype” stock article). The relevance check in step 2 does that filtering. Batch no more than five symbols per structured call and compare returned symbols with the requested batch: a watchlist symbol missing from a batch response is usually silent (`status:"ok"`, no warning).
 
 ### 1. Market and technical state
 
@@ -95,7 +95,7 @@ These labels are primarily for internal synthesis. In the visible brief, summari
 
 ### 2. News, events, and project developments
 
-Run one `news` search per asset using its canonical symbol and project name, with the report window, `sort_by="relevance"`, and a bounded result count (for example `query="HYPE Hyperliquid", asset_type="crypto", time_range="12h", sort_by="relevance", limit=15`). The mixed-source result may include media, X, Telegram, and indexed project material; `limit` applies separately to `articles` and `social`.
+Run one `news` search per asset using its canonical symbol and project name, with the report window, `sort_by="relevance"`, and a bounded result count (for example `query="HYPE Hyperliquid", time_range="12h", sort_by="relevance", limit=15`). The mixed-source result may include media, X, Telegram, and indexed project material; `limit` applies separately to `articles` and `social`.
 
 Do not use `sort_by="time"` with a small `limit` for the window scan. 2026-10-08 实测：`sort_by="time", limit=10` over a 12-hour window returned BTC and ETH articles from only the last ~50 minutes (13:21–14:08 UTC), so every earlier event in the window was missed; `sort_by="relevance"` over the same window (tested with `sources=["twitter"]` for BTC and HYPE) spread across the full 12 hours. Use `time` only for a short “what just happened” check. If a quiet asset's results all fall inside the window and below the limit, the window was covered; if a busy asset fills the limit, say coverage may be partial.
 

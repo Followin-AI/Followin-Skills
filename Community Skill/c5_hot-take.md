@@ -36,7 +36,7 @@ args: topic_or_ticker(可选，点名则跳过扫描)
 
 调用形态铁律（本序列全程通用）：
 
-> **调用形态（2026-10-01 实测，取代 2026-07-20 的"数组被拒、只能 query 串"铁律）**：入参分工是 **`keywords` 数组放标的、`query` 放意图词、`categories` 指定类别**。`signal` 必须显式传 `categories`。每次调用最多 5 个 keywords，超出或解析不了的项写在 `meta.warnings`（`keyword_count_over_max` / `kw_not_canonical`），**调用后读一遍**，缺的分批补。单批并行 ≤4 路（SSE 红线）。客户端不接受数组入参（报 `-32602`）时，美股代码可退回 query 空格拼串（实测仍能解析），商品代码（`*USD`）没有可用的 query 串写法。另：Followin session 每 5-8 次调用可能短挂，重试 1 次即恢复，还不行让运营 `/mcp restart followin`。
+> **调用形态（2026-10-01 实测）**：入参分工是 **`keywords` 数组放标的、`query` 放意图词、`categories` 指定类别**。`signal` 必须显式传 `categories`。每次调用最多 5 个 keywords，超出或解析不了的项写在 `meta.warnings`（`keyword_count_over_max` / `kw_not_canonical`），**调用后读一遍**，缺的分批补。单批并行 ≤4 路（SSE 红线）。客户端不接受数组入参（报 `-32602`）时，美股代码可退回 query 空格拼串（实测仍能解析），商品代码（`*USD`）没有可用的 query 串写法。另：Followin session 每 5-8 次调用可能短挂，重试 1 次即恢复，还不行让运营 `/mcp restart followin`。
 
 每步 query 主形态调用示例：
 
@@ -117,7 +117,7 @@ args: topic_or_ticker(可选，点名则跳过扫描)
 
 调用形态同第 1 节（本序列同样全程适用）：
 
-> **调用形态（2026-10-01 实测，取代 2026-07-20 的"数组被拒、只能 query 串"铁律）**：入参分工是 **`keywords` 数组放标的、`query` 放意图词、`categories` 指定类别**。`signal` 必须显式传 `categories`。每次调用最多 5 个 keywords，超出或解析不了的项写在 `meta.warnings`（`keyword_count_over_max` / `kw_not_canonical`），**调用后读一遍**，缺的分批补。单批并行 ≤4 路（SSE 红线）。客户端不接受数组入参（报 `-32602`）时，美股代码可退回 query 空格拼串（实测仍能解析），商品代码（`*USD`）没有可用的 query 串写法。另：Followin session 每 5-8 次调用可能短挂，重试 1 次即恢复，还不行让运营 `/mcp restart followin`。
+> **调用形态（2026-10-01 实测）**：入参分工是 **`keywords` 数组放标的、`query` 放意图词、`categories` 指定类别**。`signal` 必须显式传 `categories`。每次调用最多 5 个 keywords，超出或解析不了的项写在 `meta.warnings`（`keyword_count_over_max` / `kw_not_canonical`），**调用后读一遍**，缺的分批补。单批并行 ≤4 路（SSE 红线）。客户端不接受数组入参（报 `-32602`）时，美股代码可退回 query 空格拼串（实测仍能解析），商品代码（`*USD`）没有可用的 query 串写法。另：Followin session 每 5-8 次调用可能短挂，重试 1 次即恢复，还不行让运营 `/mcp restart followin`。
 
 每步 query 主形态调用示例：
 

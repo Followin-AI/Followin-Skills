@@ -139,7 +139,6 @@ P0：**`config.md` 里已配置的每条 list 都必须成功**（失败重试 1
 - ⚠️ **`MCP error 0: ... invalid during session initialization` 有两个成因，别只查类型**（实测：同批 4 个纯 string 调用挂了 2 个）：
   ① 参数类型错（数字传了字符串）；② **并发争用**——一条 message 塞多个 followin 调用时，部分会撞到"会话初始化中"而失败，**与参数无关**。
   判别：同批其他同形态调用成功 = 排除类型错，是并发。**动作：失败的那几个减少并发、下一批重试**（实测重试即成功）。
-  🔴 原先写「九成是类型错」会把人引向查参数（查不出），这是误导性归因——比没有归因更糟。
 - **入参分工（2026-10-01 实测，取代旧"数组参数全域禁用"）**：`keywords` 数组放标的 / series_id、`query` 放意图词、`categories` / `sources` 指定类别与来源——主进程直调实测全部可用。每次调用最多 5 个 keywords，超出或解析不了的项写在 `meta.warnings`（`keyword_count_over_max` / `kw_not_canonical`），**调用后读一遍**。⚠️ schema 里这几个字段仍无 `type` 声明（N-8 未销案），个别客户端 / 子 Agent 仍可能把数组序列化成字符串而报 `-32602`——遇到才退回 query 串（加密代码、美股代码可退；`*USD` 商品代码退不了，标「未取到一手价」）。`signal` 必须显式传 `categories`（只传 ticker 返回空）。
 - **并发上限**：主进程一条 message 里 followin 调用 **≤4 个**（一次发 12 个会有半数 `-32001` 超时）。⚠️ **实测 ≤4 仍偶发 session-init 失败**（4 个挂 2 个）——把 ≤4 当上限而非保证，失败项按上一条减并发重试。
 - session 每 5-8 calls 可能短挂 → 重试 1 次，或让用户 `/mcp restart followin`。

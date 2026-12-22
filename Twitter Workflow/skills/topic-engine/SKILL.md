@@ -76,8 +76,7 @@ NOW_MS=$(( $(date +%s) * 1000 ))
 - **强制**：读 `$STATE_DIR/trend-scout-candidates/$DATE-latest.txt`（`$DATE` 来自 §0 时钟；该文件内容为当次 candidates json 的绝对路径）→ candidates.json（首扫 ≥12 / 刷新 ≥7；**但 `concentrated_day=true` 时按独立事件数算、不要求 ≥12**，见下）。`STATE_DIR` 取自 `config.md`，**与 trend-scout 写入的是同一个目录**。**禁止跳过 json 直接读简报挑话题**。
 
   > 🔴 **读到了不等于能用——必须查"多老"，不只查"在不在"。**
-  > 原先所有时效闸都在 trend-scout 的**写入侧**（基准是扫描时刻），读取侧只判「文件缺失」，
-  > 于是**文件存在即通过，无论多老**；而它叫 `-latest.txt`，名字本身就在诱导拿到上周的池子。
+  > `-latest.txt` 可能是上周的池子，trend-scout 写入侧的时效闸管不到读取时刻。
   >
   > **硬闸**：① 文件名日期必须 == `$DATE`，不等 = 没有今日候选池 → 先跑 trend-scout，**不许退读昨天**；
   > ② 取**顶层** `scan_ts_ms`（trend-scout §5.3 必填），`NOW_MS − scan_ts_ms > 6h` 拒绝；
@@ -127,10 +126,8 @@ NOW_MS=$(( $(date +%s) * 1000 ))
 > （影响 🅰️ 主引擎缺口 +0.5 与周单主题上限预警两处）。
 >
 > 文件名必须带 `$WEEK` / `$DATE`，因为这三个闸都会被**陈值反向触发**：
-> `today-published-count` 原先名字带 today 却无日期戳且无重置规则 → 昨天的 4 今天误触发硬叫停；
-> `weekly-progress` 原先是通配符 → 可能拿三周前的进度当本周；
-> `pending-topics` 原先**无条件**占位且无日期戳 → 三周前的条目会一直占 Top 5 名额，
-> 且不受 §2 时效过滤（那节只管 candidates）。**改为有条件**：条目须带 `added_on`，
+> 昨天的发布数会误触发今天的硬叫停，三周前的进度会被当成本周。
+> `pending-topics` 不受 §2 时效过滤（那节只管 candidates），所以条目须带 `added_on`，
 > `$DATE − added_on > 7 天` 降级为普通候选参与打分；无 `added_on` 一律按超期处理。
 
 ## 4. Pattern 匹配（16 模板，详见 `references/angle-templates.md`）

@@ -35,7 +35,7 @@ args: ticker(必填)
 
 调用形态（本序列全程通用）：
 
-> **调用形态（2026-10-01 实测，取代 2026-07-20 的"数组被拒、只能 query 串"铁律）**：入参分工是 **`keywords` 数组放标的、`query` 放中文意图词、`categories` 指定类别**。`signal` 必须显式传 `categories`（只传 ticker 返回空）。调用后读一遍 `meta.warnings`。客户端不接受数组入参（报 `-32602`）时，metrics 可退回 `query="<TICKER> 行情 分析师评级 目标价"` 拼串。另：Followin session 每 5-8 次调用可能短挂，重试 1 次即恢复，还不行让运营 `/mcp restart followin`。
+> **调用形态（2026-10-01 实测）**：入参分工是 **`keywords` 数组放标的、`query` 放中文意图词、`categories` 指定类别**。`signal` 必须显式传 `categories`（只传 ticker 返回空）。调用后读一遍 `meta.warnings`。客户端不接受数组入参（报 `-32602`）时，metrics 可退回 `query="<TICKER> 行情 分析师评级 目标价"` 拼串。另：Followin session 每 5-8 次调用可能短挂，重试 1 次即恢复，还不行让运营 `/mcp restart followin`。
 
 每步 query 主形态调用示例：
 
