@@ -87,12 +87,12 @@ Skill 采用 Claude Code 的 slash-command 格式（YAML frontmatter + Markdown 
 | **`metrics`** | 实时行情与报价（加密 / 美股 / ETF / 全球指数 / 外汇 / 大宗）、历史 OHLCV、技术指标、FRED 宏观指标、经济日历、美股基本面（三表 / 估值 / 同行 / 分析师评级 / Beat-Miss / EPS 预期），以及**结构化券商研报**（报告卡 / 目标价 / thesis / catalysts / caveats）|
 | **`news`** | 四源聚合 —— `media` / `twitter` / `telegram` / `research`，含 trending 模式、多语言原文、100+ 加密 TG 频道自动归入 10 类主题 |
 | **`signal`** | KOL 喊单、顶级交易员与鲸鱼持仓、内部人交易（Form 4 + 参议院 + 众议院）、13F 机构持仓 |
-| **`twitter`** | 搜索、用户档案与时间线（按用户 ID）、粉丝 / 关注列表、推文回复与对话上下文、List / 社区时间线、地区热门趋势 |
+| **`twitter`** | 搜索、用户档案与时间线（按用户名或用户 ID）、粉丝 / 关注列表、推文回复与对话上下文、List / 社区时间线、地区热门趋势 |
 | **`subscription`** | KOL 喊单标的的关注收件箱 —— 订阅 / 列表 / 未读查询（拉取式，无服务端推送）|
 
 **几条关键约定**：
 
-- 美股传 `asset_type="tradfi"`，加密传 `asset_type="crypto"`，且必须显式传，`news()` 也一样（旧的"`news()` 不传"例外已在 2026-10-01 复测后撤销）。
+- 美股传 `asset_type="tradfi"`，加密传 `asset_type="crypto"`，且必须显式传。唯一例外是 `news()` 搜索（`query` 非空）：不传 `asset_type`，传了会丢召回且不报警；`news()` 趋势模式（空 `query`）照传（caveats N-145）。
 - **标的放 `keywords` 数组，意图词放 `query`**（如 `metrics(keywords=["GCUSD","CLUSD"], query="行情", asset_type="tradfi")`）。把 `*USD` 商品代码写进 `query` 串会整批返空且不报错 —— 见 caveats N-105 / N-106。
 - **结构化券商研报走 `metrics`，不走 `news`**。`news(sources=["research"])` 是研报来源的**原始文章**检索；报告卡、目标价、thesis/catalyst 这些结构化字段来自 `metrics` 且 query 必须带研报意图词（如 `metrics(keywords=["<T>"], query="research reports")`——红线 12）。
 - **`signal()` 必须显式传 `categories`**。只传 ticker 不再自动展开（返回 `no_match`）；把要的类别列出来 —— `categories=["kol_call","insider_trading","institutional"]` 一次调用**仍只计 1 次额度**（caveats N-113）。
@@ -116,11 +116,11 @@ Skill 采用 Claude Code 的 slash-command 格式（YAML frontmatter + Markdown 
 
 ### 01 —— 多 Agent 深度分析
 
-19 位虚拟分析师（8 位传奇投资者 + 5 位现代大师 + 6 位量化分析师）独立打分，风控经理约束仓位，组合经理综合决策 —— 合计 21 个 Agent，对标 ai-hedge-fund 架构。11 路调用序列已完整覆盖官方尽调编排。分析师人设见 [`references/01_agent-prompts.md`](./references/01_agent-prompts.md)。
+19 位虚拟分析师（8 位传奇投资者 + 5 位现代大师 + 6 位量化分析师）独立打分，风控经理约束仓位，组合经理综合决策 —— 合计 21 个 Agent，对标 ai-hedge-fund 架构。13 路调用（内部人与研报另有翻页）完整覆盖官方尽调编排。分析师人设见 [`references/01_agent-prompts.md`](./references/01_agent-prompts.md)。
 
 ### 02 —— 美股财报分析
 
-单股财报三维分析：财务 Beat/Miss + 媒体情绪 + 宏观背景，另加机构研报层与信号面 fanout（内部人 / 13F / KOL 喊单）。必须点名具体代码或公司名才触发。
+单股财报三维分析：财务 Beat/Miss + 媒体情绪 + 宏观背景，另加机构研报层与信号面（内部人 / KOL 喊单）。必须点名具体代码或公司名才触发。
 
 ### 03 —— 美股背离扫描
 
@@ -207,7 +207,7 @@ cp "Research Reader"/*.md ~/.claude/commands/
 ```
 
 ⚠️ **它不帮你选股**——四支都得先点名一只票才开工。找标的用财报季扫描或背离扫描。
-⚠️ 每只股票最多返回 10 份报告，去重后常剩三到五家。**任何"N 家机构怎么看"都是下限不是全街**，四支都被要求把这句写进输出。
+⚠️ 研报一页 10 份，四支会翻页，但有页数上限。**产出没写"已翻页至尽头"时，"N 家机构怎么看"按下限理解，不是全街。**
 
 完整说明见 **[`Research Reader/README.md`](./Research%20Reader/README.md)**；四支的实际产出样张（英特尔全链路实跑）见 **[`docs/研报投研台样张.md`](./docs/研报投研台样张.md)**。
 
@@ -253,7 +253,7 @@ cp -rn "Twitter Workflow/skills/"* ~/.claude/skills/    # -n = 不覆盖你已�
 | **决策闭环** | 每笔交易记录 *为什么* + 1周/1月/3月回顾提醒；教训自动反哺买卖前检查表 |
 | **周报** | 持仓/板块演变、KOL 行为、账号质量 review、**你自己的决策对错复盘** |
 
-三道检查自动跑，因为这件事出错的方式全都是无声的。**账号都拉了吗？**——覆盖表逐个标"已拉/无内容/失败"，谁都不能悄悄缺席。**他们的推文拉全了吗？**——一次调用只返 20 条，宽窗口盖不住，脚本会在没回溯到起点时告警。**拉到的都写进文件了吗？**——收尾 hook 会在你结束会话前逐个核对。外加一条贯穿全程的规矩：**每个数字都要能追溯到数据源或明确原则，没依据就不给数字。**
+三道检查自动跑，因为这件事出错的方式全都是无声的。**账号都拉了吗？**——覆盖表逐个标"已拉/无内容/失败"，谁都不能悄悄缺席。**他们的推文拉全了吗？**——一次调用只返一页，宽窗口盖不住，脚本会在没回溯到起点时告警。**拉到的都写进文件了吗？**——收尾 hook 会在你结束会话前逐个核对。外加一条贯穿全程的规矩：**每个数字都要能追溯到数据源或明确原则，没依据就不给数字。**
 
 安装（skill 目录，不是命令）：
 

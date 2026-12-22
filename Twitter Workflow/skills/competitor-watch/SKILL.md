@@ -65,7 +65,7 @@ description: "监控外部账号 — 对标账号（学 voice / hook / Pattern�
 | 用途 | 写法 |
 |---|---|
 | 账号信息（粉丝/简介/存活/id） | `twitter(action="user_info", user_name="X")` → `results[0]` 的 `id` / `followers_count` / `description`；没有 `id` = 不存在或封号 |
-| 近期推文 | `twitter(action="user_tweets", user_id="<上一步的 id>", include_replies=false)` + `meta.filters_applied.next_cursor` 翻页。**传 `user_name` 会报错**；只留有 `text` 的记录（防御：12-20 曾夹过推荐账号对象，12-21 未再出现）|
+| 近期推文 | `twitter(action="user_tweets", user_id="<上一步的 id>", include_replies=false)` + `meta.filters_applied.next_cursor` 翻页。只留有 `text` 的记录 |
 | 批量粉丝对比 | `batch_user_info` 已删（2026-12-20），逐个 `user_info`，每个 1 次额度；周扫本来就要逐个查存活，顺手取 `followers_count` |
 | 对方有没有提到你 | `twitter(action="search", query="from:对方 你的关键词", query_type="Latest")`。12-20 起 `search` 时常报 502（N-89）：失败重试一次，仍失败记「未查到（接口失败）」，不写「没提到」 |
 

@@ -54,7 +54,7 @@ args: mode(晨報|開盤前瞻|刷新，默认晨報)
    # 趋势模式，quota=0；通常只有 3-5 条，只用来发现题目
 
 2. news(query="<核心名词1> <核心名词2>", time_range="24h")   # 窗口同步骤 1
-   # 搜索模式；2026-10-01 实测传 asset_type="tradfi" 正常返回（旧"加了返 0 篇"已不复现）。
+   # 搜索模式，不传 asset_type（传了会丢召回且不报警，N-145）。
    # 要权威报道可加 sources=["media"], sort_by="relevance"。≤3 次，按需
 
 3. metrics(query="most active stocks", asset_type="tradfi", limit=30, verbosity="concise")

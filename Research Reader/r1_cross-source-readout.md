@@ -169,7 +169,6 @@ metrics(keywords=["<TICKER>"], query="行情 分析师评级 目标价 历史走
 
 > 服务端现在按 `fiscal_quarters[].fiscal_period` 把超预期数据和三表配成一组。**同一个元素里、且 `fiscal_period` 不为 null，`earnings_surprise` 和 `financial_statement` 就是同一季**，闸 1 生效。实测 INTC：`fiscal_period:"2026-Q2"` 内公布日 2026-07-23、财季结束 2026-06-27。
 > 配对失败时会拆成两个元素：一个只有 `financial_statement`，另一个只有 `earnings_surprise` 且 `fiscal_period:null`（2026-10-12 实测 JPM、HUBG，N-149②）。这种情况标"口径无法核对"并作废闸 1，不要跨元素拼——跨季比对会让一盈一亏的相邻两季产生假阳性。
-> 历史：07-29 到 10-01 用 `gap = 公布日 − 季末日 < 90 天` 判同季（N-34 的 42 样本验过）；10-01 结构换代后两个日期已在同一元素里，不再需要算 gap。
 
 **闸 1 · GAAP 口径错位（N-29）**：`earnings_surprise.actual_eps` 与 `financial_statement.epsDiluted`（GAAP 稀释 EPS）**差的绝对值 >0.01 即判定口径错位**（容差只为吸收舍入；2026-10-05 复测：NVDA 2.22 vs 2.46，MU 33.42 vs 32.87）——服务端始终不标 basis。`epsDiluted` 为 null 时退回 `eps` 比，并标「按基本 EPS 比对」。
 **速判**：`actual_eps > financial_statement.eps`（基本）时**必为非 GAAP**——稀释 EPS 恒 ≤ 基本 EPS（实测 MU 33.42 > 33.36，与新闻里公司指引「非 GAAP EPS 31±1」吻合）。

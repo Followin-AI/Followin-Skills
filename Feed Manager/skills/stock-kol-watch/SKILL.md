@@ -157,7 +157,7 @@ grep -nE "回顾（[0-9]{4}-[0-9]{2}-[0-9]{2} prompt）" "$VAULT/Decisions-Journ
 mcp__followin__twitter(action="user_tweets", user_id="<user_id>", include_replies=false, verbosity="detail")
 ```
 
-⚠️ **`user_tweets` 传 `user_id`**（2026-12-20 起 twitter 上游换成 TwtAPI 时只认 id；12-21 晚起传 `user_name` 也行，服务端换算、不多扣额度，但传 id 最稳）。roster 里每个账号的 `user_id` 只查一次：`mcp__followin__twitter(action="username_to_user_id", user_name="<handle>")` → `results[0].user_id`（或 `user_info` 的 `results[0].id`，顺带确认账号状态），写回 roster 的 `user_id` 列，以后直接用；id 不随改名变化。查不到 id（`user_info` 的 `results[0]` 没有 `id`）= 账号不存在 / 封号，覆盖表标 ❌ 并写明原因。
+⚠️ **`user_tweets` 传 `user_id`**（传 `user_name` 也行，服务端换算、不多扣额度；传 id 最稳，账号改名后照样拉得到）。roster 里每个账号的 `user_id` 只查一次：`mcp__followin__twitter(action="username_to_user_id", user_name="<handle>")` → `results[0].user_id`（或 `user_info` 的 `results[0].id`，顺带确认账号状态），写回 roster 的 `user_id` 列，以后直接用；id 不随改名变化。查不到 id（`user_info` 的 `results[0]` 没有 `id`）= 账号不存在 / 封号，覆盖表标 ❌ 并写明原因。
 ⚠️ **返回格式也变了**：`results` 直接是记录列表（字段是 `created_at` / `author.screen_name` / `favorite_count` 这类 snake_case），12-20 还夹过账号资料记录（12-21 已修，脚本仍会剔）。不要自己读 JSON——一律交给 Step 3 脚本，它会转换格式并剔掉这些记录。
 
 ⚠️ **`verbosity="detail"` 必传**（2026-10-08 实测）：不传默认 `standard`，**推文正文截在 600 字**——某宏观账号 20 条里 8 条停在 600 字、话说一半（同一条 detail 下 1045 / 1359 / 1753 字）。`detail` 上限 2000 字，仍可能截；被截的推文带 `content_truncated: true`（嵌套的被引原文被截也会让外层带这个标），Step 3 脚本会标 `[⚠️截断]`。detail 下仍截断的，关键数字回原推 URL 核对。（2026-10-08 正式端实测：接受 `verbosity="detail"`，返回 `meta.verbosity:"detail"`，5 个账号单页 9.1–15.1 万字符；29 条窗口内推文只有 1 条本人正文停在 2000 字。若你的端点报 `unexpected additional properties ["verbosity"]`，说明它还没这个参数，去掉重拉，并用 Step 3 的截断计数确认正文没被截。）
@@ -170,7 +170,7 @@ mcp__followin__twitter(action="user_tweets", user_id="<user_id>", include_replie
 - Step 3 的脚本会机械检测并告警（"本页最早一条仍晚于 cutoff"）。
 - 见到告警 → 对该账号用同一 `user_id` 加返回里的 `meta.filters_applied.next_cursor`（填进 `cursor`）再拉一页，直到最早一条早于 cutoff 或翻到空页（`has_next_page` 不可信，以空页为准，N-91），把多页 dump 一起喂给脚本（跨文件自动去重）。
 - **这条不能省**：账号级覆盖门禁保证"每个账号都拉了"，保证不了"每个账号的窗口都拉全了"。
-- 🕳️ **上游显示截断（12-20 出现，12-21 复测已修，caveats N-197 已归档）**：12-20 上游一页取 28~41 条、只显示 20 条，`meta.warnings` 写 `showing 20/N fetched records`，被省掉的条**下一页拿不回**；12-21 复测不再截断，翻页衔接（Vitalik 第 1、2 页之间原先丢的那条找回了）。Step 3 脚本的截断汇总留作哨兵：正常不会触发；**一旦触发**就是截断回来了，覆盖表照实写成 `@x ✅≥9(干4) ⚠️上游显示截断，省掉 ≤10 条`（N 是整页省掉的数，不一定都在窗口内），**不许写"该时段没发"，也不用重拉**，条数按下限理解，并报 caveats 重开 N-197。
+- 🕳️ **上游显示截断（哨兵，正常不会触发）**：`meta.warnings` 出现 `showing M/N fetched records` 时，被省掉的条**下一页拿不回**，由 Step 3 脚本汇总。**一旦触发**，覆盖表照实写成 `@x ✅≥9(干4) ⚠️上游显示截断，省掉 ≤10 条`（N 是整页省掉的数，不一定都在窗口内），**不许写"该时段没发"，也不用重拉**，条数按下限理解，并报 caveats 重开 N-197。
 
 #### 🚪 拉取覆盖门禁（⚠️ 强制）
 
