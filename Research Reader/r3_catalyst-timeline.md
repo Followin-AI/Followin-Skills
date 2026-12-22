@@ -70,7 +70,7 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 > 🔴 **取数前先认块（N-86，2026-08-12 实测）**：解析层会静默扩展出额外候选 ticker，**每个候选都是一个平级结果块，顺序不保证主匹配在前**（实测 `ASML.AS` 的 `[0]` 是空块、数据在 `[1]`）。
 > ① ⛔ **禁止用 `research_reports[0]` 取数**　② 逐块比对 `query_ticker` == 本次标的，**只认相等的块**　③ ⛔ **禁止用 `meta.total` 判条数**（它数的是块）
 
-同 r1 步骤 1 的全部铁律（红线 12 研报意图词 ／ N-38 部分修复：`time_range` 已于 2026-08-03 生效可传，`limit` 单页仍被 10 硬顶，但 **2026-08-12 起返回体带 `meta.pagination.next_cursor`，可翻页枚举完**（N-81 销案）——**没翻页才需要把家数标下界** ／ N-21 假阴性警告别重试）。
+同 r1 步骤 1 的全部铁律（红线 12 研报意图词 ／ N-38 部分修复：`time_range` 已于 2026-08-03 生效可传，`limit` 单页仍被 10 硬顶，但 **2026-08-12 起返回体带 `meta.pagination["fundamentals.research_reports"].next_cursor`，可翻页枚举完**（N-81 销案）——**没翻页才需要把家数标下界** ／ N-21 假阴性警告别重试）。
 
 > ✅ **与 r1/r2 同源**：本轮已跑过 r1 或 r2 的话，**直接复用返回，0 额度**。
 >

@@ -11,14 +11,10 @@ args: ticker(可选，指定则跳过榜单直接出笔记)
 
 本 skill 仅供社群运营人员触发使用（群成员不直接交互），周跑。产出两层内容：层 1 是「本週研報點名榜」（`7d` 窗口，一次产出）；层 2 是按榜序钻满 5 只、对其中有带目标价专题报告的（合格的全部出；或触发时带 args `ticker` 指定的单一标的）逐个产出的研究笔记贴，每个标的各一篇独立贴文，不合并成一篇。若触发时带 `ticker` 参数，跳过层 1 的榜单调用，直接对该标的执行层 2。
 
-> ✅ **口径已恢复（2026-08-03，dev 修复 `time_range` 后）**
+> **① 层 1 是真周榜**：传 `time_range="7d"`，对外写「本週」，日期区间引用返回的 `date_from`→`date_to`，不要自己算。`time_scope` 应为 `report_date_window`，不是就退回累计表述。
+> ⛔ **窗口生效 ≠ 窗口里有货**（2026-10-05 实测）：研报库可能整周停止入库，`7d` 榜会退化成"一家机构一天的报告"。每次发稿前必过第 1 节的**样本闸**，不过就不发「本週」榜。
 >
-> **① 榜单终于可以做真周榜了。** 07-31 曾因 `time_range` 完全无效而全文改成「累计口径」；**2026-08-03 上游修复**，`7d` 与 `30d` 现在返回不同结果，且带 `date_from`/`date_to` 自证区间。
-> ⇒ 层 1 **恢复传 `time_range="7d"`**，对外可以正当地说「本週」——**但必须引用返回的 `date_from`→`date_to`，不要自己算**。
-> ⚠️ 首次恢复前请自查：同日连发 `7d` 与 `30d`，`eligible_event_count` 应不同；`time_scope` 应为 `report_date_window`。
-> ⛔ **但窗口生效 ≠ 窗口里有货**（2026-10-05 实测）：研报库可能整周停止入库，`7d` 榜会退化成"一家机构一天的报告"。每次发稿前必过第 1 节的**样本闸**，不过就不发「本週」榜。
->
-> **② 榜面的多空方向仍然不可用（N-39）——但字段已改名。** 🔄 **2026-08-04 起**：`direction_counts`/`net_direction` **已不存在**，新名是 **`mention_impact{counts:{adverse,beneficiary,mixed,neutral}, dominant}`**。新名更诚实（自己说明是 **mention 层影响**不是共识），但**底层性质未变**——实测同一标的换窗口就换 `dominant`。层 1 继续不输出方向。
+> **② 榜面不输出多空方向**（N-39）：`mention_impact` 是 mention 层影响，不是共识——实测同一标的换窗口就换 `dominant`。
 >
 > 想给投研用户（非社群）一个带完整口径闸 + 双窗口对照的版本，走 [`Research Reader/r0_coverage-radar`](../Research%20Reader/r0_coverage-radar.md)。
 
@@ -90,7 +86,7 @@ args: ticker(可选，指定则跳过榜单直接出笔记)
 
 调用形态铁律（本序列全程通用）：
 
-> **调用形态（2026-10-01 实测，取代 2026-07-20 的"数组被拒、只能 query 串"铁律）**：标的放 `keywords` 数组，`query` 只放意图词（研报路径必须是 `"research reports"`）。实测 `keywords=["NVDA"], query="research reports"` 与旧的 `query="NVDA research reports"` 返回完全一致，旧写法仍可作为客户端不接受数组入参（报 `-32602`）时的回退。调用后读一遍 `meta.warnings`。单批并行 ≤4 路（SSE 红线）。另：Followin session 每 5-8 次调用可能短挂，重试 1 次即恢复，还不行让运营 `/mcp restart followin`。
+> **调用形态（2026-10-01 实测）**：标的放 `keywords` 数组，`query` 只放意图词（研报路径必须是 `"research reports"`）。实测 `keywords=["NVDA"], query="research reports"` 与旧的 `query="NVDA research reports"` 返回完全一致，旧写法仍可作为客户端不接受数组入参（报 `-32602`）时的回退。调用后读一遍 `meta.warnings`。单批并行 ≤4 路（SSE 红线）。另：Followin session 每 5-8 次调用可能短挂，重试 1 次即恢复，还不行让运营 `/mcp restart followin`。
 
 每步 query 主形态调用示例：
 
@@ -213,7 +209,6 @@ args: ticker(可选，指定则跳过榜单直接出笔记)
     - 入选（或带 args `ticker`）的标的：翻到 `has_more:false`。层 2 已传 `time_range="30d"`，服务端只返回窗口内的卡，`has_more:false` 就是到了窗口下限。专题可能排在任何一页（10-15 NVDA 在第 3、9 页，AMD 在第 4 页），同一机构取最新目标价还要看到提及层的 old→new，所以没有更早的停点。
     - 选标的阶段：翻过 `date_to` 前 21 天（某页最后一张卡早于这一天；刚好等于这一天要再翻一页）还没见到任何专题，就可判时效不合格、停翻跳过；见到专题的照上一条翻完。
     - 同一机构的最新目标价 = 按新到旧第一次出现本标的目标价的那张卡（读法见第 2 节第 4 段）。10-15 实跑：AMD 花旗 10/6 行业报告 575→800 排在它 9/28 专题之前，取 $800；NVDA 花旗 10/6 行业报告 315→315 没变，出处仍写 9/28 专题。
-    - ⛔ 已作废：「首页只要出现 `mention_reports`，subject 就已见尽，不要为找 subject 翻页」与 10-09 第五轮拍板的「翻到早于该标的最早一篇专题报告的日期就停」——前者在新排序下会把有专题的票判成没有；后者要先翻完才知道最早一篇专题是哪天，省不下页数。
     - **额度**：入选者的页数 ≈ 30d 榜面该标的 `mentioned_report_count`÷10（10-15 同日 30d 榜 NVDA 157 / AMD 72 / AAPL 64 / MU 56 篇，与翻完的张数逐只相等），可用来事先估额度。研报热度榜每行只有 `mentioned_report_count`、`distinct_institution_count`、`latest_report_date`、`mention_impact`、`target_price_coverage.with_target_price`，**没有按 subject / mention 分层的计数**；`with_target_price` 混算提及层（第 1 节），不能代替翻页判「有没有带目标价的专题」，所以不靠榜单预筛。
     - **2026-10-15 实跑**（`7d` 榜 10-08→10-15，钻取窗口 09-15→10-15）：NVDA 16 页 157 张（专题 3）、AAPL 7 页 64 张（专题 2）、AMD 8 页 72 张（专题 1）、MU 6 页 56 张（专题 5），AVGO 翻到第 4 页（页尾 9/21，早于 21 天线 9/24）无专题停翻；5 只共 41 页，全程 1 + 41 = **42 额度**（样本闸过，不拉 30d 榜）；各页之间日期单调不增。旧排序下 10-09 止损实跑是 21 额度，翻倍主要来自 NVDA 要翻满 16 页。
   - ⚠️ N-21 仍适用：研报调用若出现 `default_fanout_fallback` warning 是**假阴性**，不要据此判定失败或重试——重试白烧额度。

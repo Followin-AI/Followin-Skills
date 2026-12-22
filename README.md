@@ -209,7 +209,7 @@ and reading five reports for it costs you an afternoon.
 | **r3** | Catalyst Timeline | Future checkpoints named inside reports — product ramps, competitor events, financing dates. **None of these exist in a public earnings calendar.** Bucketed by precision; vague stays labeled vague. |
 | **r4** | Supply-Chain Read-Through | Where other people's reports place your ticker — who mentions it, as beneficiary or casualty, **and why**, plus **who else on that chain just got repriced**. Measured: one INTC query also yielded UMC's target raised 87%, VSMC 55%. |
 
-r1–r4 **share one research-report call**, so r2/r3/r4 are free once you've run r1. A full pass on one ticker costs 3 billable calls. Install:
+Once you've run r1 (3–12 credits), **r2 and r3 reuse its research-report results for free**; r4 uses different parameters, so it can't reuse them and costs another 1–5 credits. A full pass on one ticker costs about 4–17 credits. Install:
 
 ```bash
 cp "Research Reader"/*.md ~/.claude/commands/

@@ -98,61 +98,6 @@
 
 **辅助工具**：Twitter Lists 建私密列表分组关注；链上类可配合 Nansen Smart Money 等地址追踪工具。
 
-## RSS 订阅建议
-
-```
-# 加密新闻 RSS
-https://www.coindesk.com/arc/outboundfeeds/rss/
-https://www.theblock.co/rss.xml
-https://cointelegraph.com/rss
-https://decrypt.co/feed
-
-# 宏观
-https://www.federalreserve.gov/feeds/press_all.xml
-
-# 中文
-https://www.odaily.news/rss
-https://www.panewslab.com/rss
-```
-
-## API 调用示例
-
-### CoinGecko — 24h涨跌幅Top币种
-```
-GET https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=price_change_percentage_24h_desc&per_page=10
-```
-
-### DeFiLlama — TVL变化排行
-```
-GET https://api.llama.fi/protocols
-```
-
-### Dune — 自定义查询
-```
-GET https://api.dune.com/api/v1/query/{query_id}/results
-```
-
-## 每日检查清单
-
-### 快速扫描（5-10分钟）
-- [ ] CoinGecko 24h 涨跌幅 Top 10
-- [ ] DeFiLlama TVL 变化 Top 10
-- [ ] Whale Alert 过去12h大额转账
-- [ ] 今日经济数据日历
-- [ ] CT 热门话题/趋势
-
-### 深度挖掘（按需）
-- [ ] Glassnode/CryptoQuant 链上指标变化
-- [ ] 交易所资金费率和持仓量
-- [ ] KOL 观点汇总（多空分歧）
-- [ ] 项目重大更新/升级/解锁
-
-### 信息质量检查
-- [ ] 一手源还是二手源？
-- [ ] 数据可验证吗？
-- [ ] 是否有对立观点？
-
-
 ---
 
 # MCP 坑位（实测档案）
@@ -177,8 +122,8 @@ GET https://api.dune.com/api/v1/query/{query_id}/results
 
 ## signal 的 query 不做类型路由
 
-- ⚠️ **`signal` 的 query 串不做数据类型路由**（实测）：传 `query="congress senator stock purchase disclosure"`，`meta.filters_applied.keywords` 回 **null**，返回的是**默认全类 fanout**（insider_trading + institutional + kol_call + trader_position），而 `insider_trading` 里全是 `provenance:"corporate_insider"` 的 Form 4，**一条议员交易都没筛出来**。
-- 🔄 **2026-10-01 更新**：`signal` 不传 `categories` 已不再默认 fanout 四类（实测多种 query 只返 kol_call 或直接 `no_match`）。要内部人 / 议员交易，显式传 `signal(categories=["insider_trading"], asset_type="tradfi", limit=50)`，不带 time_range。下面"只能客户端按 `provenance` 分流"的结论不变（本条的 congress query 未重测）。
+- ⚠️ **`signal` 的 query 串不做数据类型路由**（实测）：传 `query="congress senator stock purchase disclosure"`，`meta.filters_applied.keywords` 回 **null**，**筛不出议员交易**。不传 `categories` 时只返 `kol_call` 或直接 `no_match`。
+- 要内部人 / 议员交易，显式传 `signal(categories=["insider_trading"], asset_type="tradfi", limit=50)`，不带 time_range。
 - **想要议员交易只能客户端筛**：拿到 `insider_trading` 后按 `_chamber` 字段（senate / house）自己分流（议员行的 `provenance` 是 `"fmp"`，靠它分不出来，N-137），别指望用自然语言描述让服务端替你过滤。**query 写得再具体也不改变返回内容**——这是白花心思。
 
 
