@@ -29,7 +29,7 @@
 ```
 🚫 不要读 SKILL.md。
 任务边界：调 twitter(action="list_tweets", list_id=<LIST_ID>) → jq 汇总 → 只返回 ≤N 行精简文本，不解释。
-action 写死 list_tweets（list_timeline 已于 2026-12-20 随上游更换删除，见下方端点铁律）。
+action 写死 list_tweets（见下方端点铁律）。
 scan_ts_ms = <NOW_MS>（主进程刚取的，禁止自己取或复用历史值）
 DATE = <DATE>    THRESHOLD_MS = <THRESHOLD_MS>
 
@@ -96,10 +96,9 @@ jq 变量只用 as，不用 $ENV。
 
 ---
 
-## 端点铁律：只剩 `list_tweets`（2026-12-20 改写，12-21 更新）
+## 端点铁律：只用 `list_tweets`（N-196）
 
-上游换成 TwtAPI 后 `list_timeline` 已删（调用报 `unknown twitter action`）。`list_tweets` 现在**转推、回复、原创都收**
-（转推带 `retweeted_tweet`，回复带 `in_reply_to_status_id`），旧的「两个端点各缺一半、按 id 合并」不再适用。
+`list_tweets` **转推、回复、原创都收**（转推带 `retweeted_tweet`，回复带 `in_reply_to_status_id`）。
 
 ✅ **12-20 的每页截断 12-21 复测已修**：12-20 上游一页约 99 条、MCP 只显示 20 条，其余丢掉且翻页找不回；
 12-21 一页 89 条全显示，Followin MCP N-197 已归档。每页条数不固定。

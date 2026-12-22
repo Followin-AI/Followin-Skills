@@ -114,8 +114,7 @@ P0：**`config.md` 里已配置的每条 list 都必须成功**（失败重试 1
   已配置的 list 返回空 → 简报标 ❌ 并**显式提示「list_id 可能已私密/删除/写错，去 Twitter 上确认」**。
   用别人的 list 当数据源时这条尤其要紧——你不会收到任何通知。（所以规则约束的是「不许偷偷少扫已配置的源」，不是「必须凑满三条」。）
 
-**🚨 端点铁律（2026-12-20 换上游后改写，N-196）**：`list_timeline` 已删，只剩 `action="list_tweets"`。
-它现在同时含转推（带 `retweeted_tweet`）和回复（带 `in_reply_to_status_id`），旧的「两个端点互补、按 id 合并」不再适用。
+**🚨 端点铁律（N-196）**：只用 `action="list_tweets"`，返回同时含转推（带 `retweeted_tweet`）和回复（带 `in_reply_to_status_id`）。
 ✅ **12-20 那种「一页上游 99 条只显示 20 条」的截断，12-21 复测已修**（一页 89 条全显示，N-197 已归档）。每页条数不固定，别按 20 条估页数。
 `local_display_truncated` 仍照记（回执 `fetched_total`）当哨兵：正常应不再出现，一旦出现就说明截断回来了，list 腿按「上游 N 条、看到 M 条」写并报 caveats 重开 N-197。
 ⚠️ 字段已改成 snake_case：时间 `created_at`、点赞 `favorite_count`、作者 `author.screen_name`；判 reply 用 `in_reply_to_status_id` 非空（没有 `isReply` 了）。
