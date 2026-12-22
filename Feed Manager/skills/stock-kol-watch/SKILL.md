@@ -179,7 +179,7 @@ mcp__followin__twitter(action="user_tweets", user_id="<user_id>", include_replie
 - **默认拉满整个 roster**，除非用户明确说"只看 X"。
 - 列**覆盖表**，每个账号显式标 ✅ 已拉 / ⚪ 已拉无信号 / ❌ 拉取失败，**不许有账号缺席**。⚪ = 拉取成功但窗口内 0 条、或窗口内全部判为跳过（段子 / 纯 RT / 无关）；有 ≥1 条干货才标 ✅，逐账号清单里 ✅ 后写"条数(干货数)"，如 `@x ✅9(干4)`——只写条数会让"全是段子"的账号也算有货。A+ 账号漏拉零容忍。日报收尾门禁段写成一行 `- 账号覆盖：N/M（✅a ⚪b ❌c）—— <逐账号清单>`（M = roster 数，N = 拉到的 = a+b，a+b+c = M）——hook 会核这道算术。
 - **来源可追溯**：引用某账号 = 本次必须有实际 `user_tweets` 调用；用户手动喂的标 `[用户提供，非当日拉取]`。
-- ⚠️ **search ≠ 拉取**：`twitter search` 只作补充，绝不替代 user_tweets 全量（`$cashtag` 检索对不带 $ 标签的中文 KOL 系统性失效）。2026-12-20 起 `twitter search` 频繁报 `twtapi error (code 502/50201)`，同一天里纯关键词和 `from:` 都出现过时好时坏（caveats N-89）：失败重试一次，仍失败就当这一路没跑，不当 0 条。
+- ⚠️ **search ≠ 拉取**：`twitter search` 只作补充，绝不替代 user_tweets 全量（`$cashtag` 检索对不带 $ 标签的中文 KOL 系统性失效）。2026-12-20 起 `twitter search` 频繁报 `twtapi error (code 502/50201)`，同一天里纯关键词和 `from:` 都出现过时好时坏（caveats N-89）：失败不重试（每次都扣额度），当这一路没跑，不当 0 条。
 - 认知冲突对必须成对拉。
 
 ### Step 3 — 过滤时间窗口（固化脚本，禁内联重写）

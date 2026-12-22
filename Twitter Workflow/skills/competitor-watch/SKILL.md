@@ -67,7 +67,7 @@ description: "监控外部账号 — 对标账号（学 voice / hook / Pattern�
 | 账号信息（粉丝/简介/存活/id） | `twitter(action="user_info", user_name="X")` → `results[0]` 的 `id` / `followers_count` / `description`；没有 `id` = 不存在或封号 |
 | 近期推文 | `twitter(action="user_tweets", user_id="<上一步的 id>", include_replies=false)` + `meta.filters_applied.next_cursor` 翻页。只留有 `text` 的记录 |
 | 批量粉丝对比 | `batch_user_info` 已删（2026-12-20），逐个 `user_info`，每个 1 次额度；周扫本来就要逐个查存活，顺手取 `followers_count` |
-| 对方有没有提到你 | `twitter(action="search", query="from:对方 你的关键词", query_type="Latest")`。12-20 起 `search` 时常报 502（N-89）：失败重试一次，仍失败记「未查到（接口失败）」，不写「没提到」 |
+| 对方有没有提到你 | `twitter(action="search", query="from:对方 你的关键词", query_type="Latest")`。12-20 起 `search` 时常报 502（N-89）：失败不重试，记「未查到（接口失败）」，不写「没提到」 |
 
 ⚠️ 数据量大，**走 Agent 子进程 + jq 汇总**。`user_tweets` 每页条数不固定（十几到二十条），高频号一周要翻好几页。12-20 的「每页丢条」12-21 复测已修、页间连续（Followin MCP N-197 已归档）。JSON 里的 `"dropped"` 照记（各页 `local_display_truncated` 的 N−M 之和，正常为 0）当哨兵：`dropped>0` 说明截断回来了，该账号 `count` 是下限、WoW 发文量 Δ% 标「样本不全」，并报 caveats。原来的 `search` + `from:账号` 兜底时常报 502（N-89），能用就用（按 `created_at` 裁窗口），失败就标「只覆盖到 X 日」。字段是 snake_case：`created_at` / `view_count`（字符串）/ `favorite_count`；判回复用 `in_reply_to_status_id` 非空。
 
