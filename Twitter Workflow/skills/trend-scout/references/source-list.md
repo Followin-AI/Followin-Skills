@@ -118,7 +118,7 @@
 
 ## 异动榜
 
-- **异动榜**：`metrics(query="most active stocks", asset_type="tradfi")`，**不传 `min_market_cap`**（间歇被 schema 拒 `-32602`）；⚠️ **返回行不含 `marketCap`**（实测：只有 symbol/name/price/change/changesPercentage），**必须二次批量快照补市值**后再按 ≥$1B 过滤，否则杠杆 ETF（BITO/SOXL/TSLL/NVD 等）会混进候选。另需按 name 剔 ETF/杠杆产品——正则 `ETF|ETN|UltraPro|Ultra|Leveraged|\dX|Bull|Bear|Daily`，⚠️ 只判 "ETF" 单词会漏（`ProShares UltraPro QQQ` 不含该字串）。`biggest gainers/losers` 端点 2026-10-01 实测数据已恢复正常（N-111），但仍以仙股为主、同样不带市值，要用须走同一套补市值过滤。
+- **异动榜**：`metrics(query="most active stocks", asset_type="tradfi")`，**不传 `min_market_cap`**（间歇被 schema 拒 `-32602`）；⚠️ **返回行不含 `marketCap`**（实测：只有 symbol/name/price/change/changesPercentage），**必须二次批量快照补市值**后再按 ≥$1B 过滤，否则杠杆 ETF（BITO/SOXL/TSLL/NVD 等）会混进候选。另需按 name 剔 ETF/杠杆产品（不区分大小写）——正则 `\bETFs?\b|\bETNs?\b|ProShares|Direxion|Leverage Shares|GraniteShares|Tradr|Defiance|T-Rex|MicroSectors|iPath|SPDR|iShares|Vanguard|Invesco (QQQ|DB)|Grayscale|Teucrium|\b(Bitcoin|Ether(eum)?|Crypto|Gold|Silver|Platinum|Palladium|Oil|Gas|Gasoline|Agriculture|Commodity|Index) (Funds?|Trust|Shares)\b`（与 Community Skill c1 的 2026-10-08 定稿同一条，改动时两边一起改）。⚠️ 只判 "ETF" 单词会漏（`ProShares UltraPro QQQ` 不含该字串，靠发行商名接住）；也别单独用 `Ultra|Bull|Bear|Daily` 判，会误杀 Ultra Clean、Daily Journal 这类正常公司。`biggest gainers/losers` 端点 2026-10-01 实测数据已恢复正常（N-111），但仍以仙股为主、同样不带市值，要用须走同一套补市值过滤。
 
 ## signal 的 query 不做类型路由
 

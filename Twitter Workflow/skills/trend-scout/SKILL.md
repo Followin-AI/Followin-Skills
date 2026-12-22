@@ -170,11 +170,10 @@ Skill 侧只做内容级过滤，**不维护点名黑名单**。
 ```
 主进程直调分波执行（每波 ≤4 路 MCP，红线 2 + N-50）：
   波1：metrics(crypto 批量) · metrics(国债/宏观 query) · news(firehose) · news(TG 广拉 1 次)
-  波2起：metrics(tradfi 按需，keywords 数组每批 ≤5、每波 ≤4 路) · metrics(most_actives → 二次补市值后过滤 mc≥$1B)
+  波2起：metrics(tradfi 按需，keywords 数组每批 ≤5、每波 ≤4 路) · metrics(most_actives → 二次补市值后过滤 mc≥$1B) · news(CT firehose)
+         · 周缓存 Wave2B：本周首个无缓存日[不限周几]用 signal 拉议员/内部人快照建缓存；有缓存直接读
   Agent 并行（不占 MCP 并发、可与波1 同批发出；各 Agent 内部同样 ≤4）：
-              A 主list · B 科技list · C 大师list · D CT firehose 过滤
-              F Wave2B（议员/内部人快照，仅本周首个无缓存日建缓存[不限周几]；
-                有缓存日不派 F、主进程直接读）
+              A 主list · B 科技list · C 大师list
 全部返回 → 主进程综合 → 按落盘顺序出文件 → 自查
 ```
 刷新 = 2 个 list Agent + firehose + crypto metrics + 关键 tradfi delta + 1 次 TG 广拉。
@@ -227,7 +226,7 @@ big-news 日（Fed / 财报季 / 崩盘）list 出 18 条，按 §5.4 `🔗聚�
 ```
 raw_score = heat×0.50 + timeliness×0.40 + diffusion×0.10
 ```
-- **heat 5 是稀缺**：≥5 源共振 / 互动 >200K / 全网刷屏；4 = ≥3 源或 50-200K；3 = 2K-10K 或单源高质量；2 = 500-2K；1 = <500。
+- **heat 5 是稀缺**：≥5 源共振 / 互动 >200K / 全网刷屏；4 = ≥3 源或 50-200K；3 = 2K-50K 或单源高质量；2 = 500-2K；1 = <500。
 - **timeliness**：5 = <2h 且未扩散（<2h 已全网扩散最多给 4）；4 = 2-6h；3 = 6-12h；2 = 12-24h；1 = 24-48h；>48h 不入池。
 - **diffusion**（稀缺度）：5 链上独家 / 私域；4 中文 KOL <50K 粉；3 国际 KOL / 项目官号；2 二线财经媒体；1 头部通讯社 / 央行（已全网扩散）。
 - **反通胀配额**：`raw ≥4.5` 单批次 ≤2 条，超了必须拉档。顶格 4.8 一周 2-3 次正常，**天天 3 条 = 尺子坏了**。

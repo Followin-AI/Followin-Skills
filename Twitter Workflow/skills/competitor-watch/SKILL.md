@@ -39,6 +39,7 @@ description: "监控外部账号 — 对标账号（学 voice / hook / Pattern�
 ## 1. 名单
 
 名单存 `references/competitor-list.md`（⚠️ 需初始化）。建议规模：**BENCHMARK 5–6 个 + BASELINE 4–5 个**，超过 12 个既扫不动也读不完。
+这是**监控全名单**；选题查重只用其中一部分，填进 `config.md`：`BENCHMARK_KOLS` 挑 3–5 个，`BASELINE_KOLS` 挑 2 个更策展的。
 
 选 BENCHMARK 的标准：粉丝量落在你的 **1.3x–10x 甜蜜区**（量级悬殊的顶流是"仰望型"陷阱，学不动也够不着）、定位与你有交集、**并且你真的从他身上抄到过东西**。每月用"最近 30 天有没有实际借鉴痕迹"审一次名单——**零借鉴的账号直接移出，别占位置**。
 
@@ -104,8 +105,8 @@ description: "监控外部账号 — 对标账号（学 voice / hook / Pattern�
 
 定时任务会漏跑——没注册成功、机器关机、任务静默失败都很常见。**下游读这份数据前必须先检查文件在不在，不在就当场 inline 补扫**。别假设"文档里写了自动跑"就等于真的跑了；定时是快路径，兜底补扫才是不漏的保证。
 
-> 🔴 **只检"在不在"不够，必须检"多老"。** 读到文件后先看 `scanned_at`：
-> **距今 >8 天 → 当作不存在，重扫。** 隔了两三周才跑的时候，文件是"在"的，
+> 🔴 **只检"在不在"不够，必须核周号。** 只认文件名周号等于本周 `$WEEK`（`date +%G-W%V` 现取）的那份：
+> **不是本周的 → 当作不存在，重扫。** 隔了两三周才跑的时候，旧文件是"在"的，
 > 但里面的 `this_week` 其实是三周前的一周——它会被当成本周基线，
 > 而 `prev_week` 只能从更早的文件继承，于是 `wow_median_pct` 和 `industry_verdict`
 > （普跌/普涨/分化，驱动全局路径决策的那个判定）**静默算错**。
@@ -122,7 +123,7 @@ description: "监控外部账号 — 对标账号（学 voice / hook / Pattern�
 ② scanned_at 已写，且是本次真实时间
 ③ 每个账号 this_week.retweets_dropped 是实数（写 0 = 声明确实一条转推都没有）
 ④ prev_week.source 已标 rescanned / inherited；标 inherited 的必须同时有 source_scanned_at
-⑤ 读到旧文件时已核 scanned_at 距今 ≤8 天，超期已重扫
+⑤ 读到已有文件时已核文件名周号 = 本周 $WEEK，不是本周的已重扫
 ⑥ 占位符账号（@[账号1] 这类）记「未配置」而非「停更」
 ⑦ 死号/取不到数据的账号已显式标注，无编造数字
 ⑧ 对标表同时有「发文量 Δ%」和「中位 Δ%」两列
@@ -166,7 +167,7 @@ description: "监控外部账号 — 对标账号（学 voice / hook / Pattern�
 
 ## 4. 下游
 
-- **选题环节**：读 `best_learnable` 借鉴方向；同时用名单做**撞车查重**——同主题对标账号刚发过就砍掉或换角度。查 BENCHMARK 是"避免和老师撞"，查 BASELINE 是"避免和行业地板撞"。
+- **选题环节**：读 `best_learnable` 借鉴方向；同时用名单里填进 `config.md` 的那几个做**撞车查重**——同主题对标账号刚发过就砍掉或换角度。查 BENCHMARK 是"避免和老师撞"，查 BASELINE 是"避免和行业地板撞"。
 - **performance-review**：读本文件的 `top3` / `best_learnable` / `industry_verdict` 作**定性**参照。
   🔴 **数字不给它用**——`this_week` 和 `prev_week` 都不参与它的 WoW 计算。
   见 `../performance-review/SKILL.md` Step 0：**WoW 的两个窗口必须来自同一次采集**。

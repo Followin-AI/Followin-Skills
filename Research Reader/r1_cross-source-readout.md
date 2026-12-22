@@ -32,7 +32,7 @@ args: ticker(必填), window(可选，默认「本季财报日起、最短 21 �
 
 单篇卖方研报**系统性偏多**，所以它只是有偏候选。这解释了一个反直觉结论：**同一批 9 篇同机构研报不能自成信号**——一家之言构成的是「假共识」。真共识、真背离，只能从跨源对撞里来。
 
-MCP 侧还额外叠了一层削弱：**每票最多看得到 10 篇、去重后常只剩 3–5 家机构**（N-38 + N-62；实测 NVDA 3 家、INTC 5 家、GOOGL 5 家）。所以本 Skill 的研报侧读数**天然是下界**，这一点必须写进每张读数卡。
+MCP 侧还额外叠了一层削弱：**研报卡每页最多 10 篇，只看首页去重后常只剩 3–5 家机构**（N-38 + N-62；实测 NVDA 3 家、INTC 5 家、GOOGL 5 家）。所以要按步骤 1 翻页；**没翻到尽头或窗口起点时，研报侧读数是下界，必须写进读数卡**。
 
 ## 意图路由
 
@@ -65,7 +65,7 @@ metrics(keywords=["<TICKER>"], query="research reports 行情", verbosity="detai
 
 > ⚠️ **query 必须含研报意图词**（红线 12）。只放报告标题或"半导体/AI"这类话题词**不会路由到研报路径**，会静默掉进 CORE fundamentals 全家桶，且照常计 1 额度。
 > ⚠️ **`time_range` 已于 2026-08-03 修复生效，可传**（`date_from`/`date_to`/`time_scope` 字段透明）。
-> ⚠️ `limit` 单页仍被 10 硬顶，但 **2026-08-12 起返回体带 `meta.pagination["fundamentals.research_reports"].next_cursor`，可翻页枚举完**（N-81 销案）——**没翻页才需要把家数标下界**。翻完了就可以直接写家数，不必再标下界。
+> ⚠️ `limit` 单页仍被 10 硬顶，但 **2026-08-12 起返回体带 `meta.pagination["fundamentals.research_reports"].next_cursor`，可翻页枚举完**（N-81 销案）——**没翻到尽头或窗口起点，才需要把家数标下界**；翻到了就直接写「可见 N 家」。
 > 🔴 **翻页口径（2026-10-15 改，N-142）**：卡片流**不再 subject 优先**，subject 与 mention 混排、统一按 `report_date` 倒序。原先「首页出现 mention ⇒ subject 已见尽」「首页最旧一篇 subject 早于窗口起点 ⇒ 窗口内见尽」两条都建立在 subject 优先上，**已作废**。现在的做法不依赖排序：
 > ① 带 `cursor=<meta.pagination["fundamentals.research_reports"].next_cursor>`（键名含点），query / keywords / verbosity 一字不改，逐页翻；**逐张按 `match_type` 分层**
 > ② **翻页下限 = 窗口起点**（步骤 2 的财报日规则定）。首页可与步骤 2 并发，拿到财报日后再决定翻到哪；步骤 2 还没回来时按最远可能的起点「今天 −45 天」翻
@@ -101,7 +101,7 @@ metrics(keywords=["<TICKER>"], query="research reports 行情", verbosity="detai
 > ⚠️ **TP 落在全街区间外 = 大概率已过时**：任一研报 TP 落在步骤 2 `consensus_price` 的 `[targetLow, targetHigh]` 之外，标「该 TP 大概率已被后续修正（研报库滞后）」，不作锚。实测 MU：Citi Research 08-07 TP 1,150 < 全街最低 1,200，而 `analyst_grades` 里 Citigroup 09-23 又有一次维持评级。
 > ⚠️ **财报前研究**：`report_date` 早于步骤 2 `earnings_surprise.report_date` 的报告一律标「**财报前研究，论点未经本季财报检验**」，并写进【领读】。实测 MU 9/30 发财报，10/5 研报库窗口内唯一一篇是 UBS 09-23 的财报前瞻——财报刚发的几天里这是常态，此时财报后的真动作只能从 `analyst_grades` 看。
 
-**候选强度读数**（全部标成下界）：
+**候选强度读数**（没翻到尽头或窗口起点时，全部标成下界）：
 
 | 读数 | 取自 | 表述铁律 |
 |---|---|---|
