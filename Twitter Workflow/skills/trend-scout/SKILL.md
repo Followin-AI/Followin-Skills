@@ -114,12 +114,12 @@ P0：**`config.md` 里已配置的每条 list 都必须成功**（失败重试 1
   已配置的 list 返回空 → 简报标 ❌ 并**显式提示「list_id 可能已私密/删除/写错，去 Twitter 上确认」**。
   用别人的 list 当数据源时这条尤其要紧——你不会收到任何通知。（所以规则约束的是「不许偷偷少扫已配置的源」，不是「必须凑满三条」。）
 
-**🚨 端点铁律（2026-12-20 换上游后改写，N-196 / N-197）**：`list_timeline` 已删，只剩 `action="list_tweets"`。
+**🚨 端点铁律（2026-12-20 换上游后改写，N-196）**：`list_timeline` 已删，只剩 `action="list_tweets"`。
 它现在同时含转推（带 `retweeted_tweet`）和回复（带 `in_reply_to_status_id`），旧的「两个端点互补、按 id 合并」不再适用。
-🔴 **但每页上游取回约 99 条只显示 20 条，其余丢弃、翻页找不回**（返回带 `local_display_truncated`，"showing 20/99 fetched"）——
-一页 20 条只覆盖约 3 小时，页与页之间是大段空洞。这是服务端截断，list 腿的覆盖率比旧上游更低。
+✅ **12-20 那种「一页上游 99 条只显示 20 条」的截断，12-21 复测已修**（一页 89 条全显示，N-197 已归档）。每页条数不固定，别按 20 条估页数。
+`local_display_truncated` 仍照记（回执 `fetched_total`）当哨兵：正常应不再出现，一旦出现就说明截断回来了，list 腿按「上游 N 条、看到 M 条」写并报 caveats 重开 N-197。
 ⚠️ 字段已改成 snake_case：时间 `created_at`、点赞 `favorite_count`、作者 `author.screen_name`；判 reply 用 `in_reply_to_status_id` 非空（没有 `isReply` 了）。
-**⚠️ 分页丢块（未解决，2026-07-30 量化；12-20 换上游后更严重，见上）**：翻多页时**页内密集、页间凭空缺整段时间**，是 API 分页丢块不是 list 停更。
+**⚠️ 分页丢块（2026-07-30 旧上游量化；N-44 已随 N-197 于 12-21 归档，但 list 的多页连续性还没单独复测，下面的覆盖口径照用）**：翻多页时若**页内密集、页间凭空缺整段时间**，是 API 分页丢块不是 list 停更。
 实测三页：墙钟跨度 20h29m，真实覆盖只有 **6h10m ≈ 30%**，两个空洞分别 6h13m / 8h05m，
 且第一个空洞正好落在**美东午盘+盘后**——而 list 里有三个快讯搬运号，那段时间不可能一条不发。
 → ① **判 list 产能只用最新一页的连续头块**，禁止用「全量条数 ÷ 全量跨度」算日均（名义 1.32 vs 头块 6.7 条/天，差 5 倍）；
@@ -299,7 +299,7 @@ FAIL 必须补做，**不准下传 topic-engine**。建议固化成脚本 + 一�
 > 于是一天里出现**第二个**突发事件时，事件 1 的候选会被静默归到事件 2 名下——
 > 归组错了，后续的跨轮追踪、弧线计数、回填全跟着错。
 > 共享文件只当"当前最新事件"的指针用；**归属关系落在候选自己身上**。
-工具：`twitter(action="search", query=…, query_type="Latest")`（最有价值；`search` 已没有 `time_range` 参数，按 `created_at` 自己核窗口；12-20 起时常报 502，挂在哪类查询上会变（N-89）：失败重试一次，仍失败就靠下面几路，不当「没人在聊」）+ 主 list 关键词过滤 + 当事人 `user_tweets`（先 `user_info` 拿 id）+ `tweet_replies` 看反应（`tweet_quotes` 已删） + 相关 metrics + media news。**keyword 拆 2-3 个独立词并行，禁 AND 长 query**——零结果本身是信号（抢先窗口仍在）。≥2 源确认才标"已验证"。SLA 5 分钟。
+工具：`twitter(action="search", query=…, query_type="Latest")`（最有价值；12-21 晚起可传 `time_range`，服务端按时间再过滤，仍按 `created_at` 自己核窗口；12-20 起时常报 502，挂在哪类查询上会变（N-89）：失败重试一次，仍失败就靠下面几路，不当「没人在聊」）+ 主 list 关键词过滤 + 当事人 `user_tweets`（`user_name` 或 `user_id`）+ `tweet_replies` / `tweet_quotes` 看反应（`tweet_quotes` 12-21 晚恢复） + 相关 metrics + media news。**keyword 拆 2-3 个独立词并行，禁 AND 长 query**——零结果本身是信号（抢先窗口仍在）。≥2 源确认才标"已验证"。SLA 5 分钟。
 
 ## 9. 信号不足 / 维护
 

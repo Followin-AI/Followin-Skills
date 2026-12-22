@@ -113,7 +113,7 @@ NOW_MS=$(( $(date +%s) * 1000 ))
 
 ### MCP 数据源
 
-所有 MCP 调用走 `mcp__followin__*` 五工具：`metrics`（行情/宏观/基本面）· `news`（新闻/研报/推文）· `signal`（KOL 喊单/巨鲸/内部人）· `twitter`（账号级操作）· `subscription`（自选盯盘）。美股 / 大宗 / 宏观必传 `asset_type="tradfi"`，加密传 `"crypto"`（例外：`news` 带 query 的搜索模式不传 `asset_type`，传了召回大降且不报警——caveats N-145）；`news` 的 query **可空**（空 query = firehose 取 trending，实测正常返回）；`twitter` 走 `action` 路由（如 `action="user_tweets", user_id="<ACCOUNT 的数字 id>"`——2026-12-20 起 `user_tweets` 只收数字 id，先 `action="user_info", user_name="[你的账号]"` 取 `results[0].id`；字段与每页丢条见 caveats N-196 / N-197）。
+所有 MCP 调用走 `mcp__followin__*` 五工具：`metrics`（行情/宏观/基本面）· `news`（新闻/研报/推文）· `signal`（KOL 喊单/巨鲸/内部人）· `twitter`（账号级操作）· `subscription`（自选盯盘）。美股 / 大宗 / 宏观必传 `asset_type="tradfi"`，加密传 `"crypto"`（例外：`news` 带 query 的搜索模式不传 `asset_type`，传了召回大降且不报警——caveats N-145）；`news` 的 query **可空**（空 query = firehose 取 trending，实测正常返回）；`twitter` 走 `action` 路由（如 `action="user_tweets", user_id="<ACCOUNT 的数字 id>"`——2026-12-20 起 `user_tweets` 只收数字 id，先 `action="user_info", user_name="[你的账号]"` 取 `results[0].id`；字段见 caveats N-196；12-20 的每页丢条 12-21 已修，见归档 N-197）。
 
 ## 1. 模式控制
 

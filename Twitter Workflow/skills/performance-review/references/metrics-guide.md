@@ -31,10 +31,10 @@ twitter(action="user_tweets", user_id="<id>", include_replies=true)
 → 只留同时有 text 和 author、且 author.id == 你的 id 的记录
 ```
 
-> 🔴 **2026-12-20 换上游后的三个变化**（Followin MCP N-196 / N-197）：
-> ① `user_tweets` 只收 `user_id`，传 `user_name` 直接报错；
-> ② `include_replies=true` 的一页里混着**别人的根推**（你回复的那条）和「推荐关注」账号对象，不按 `author.id` 过滤会把别人的推算成你的；
-> ③ 上游一页 41 条只显示 20 条，丢的翻页找不回——每页记 `local_display_truncated` 的 "showing 20/N"，报告写「本周丢 X 条」，条数类指标按下限。
+> 🔴 **2026-12-20 换上游后的变化**（Followin MCP N-196；②③ 属 N-197，12-21 复测已修、已归档）：
+> ① `user_tweets` 12-20 起只收 `user_id`；12-21 晚起传 `user_name` 也行（服务端换算），已有 id 照传 id；
+> ② 12-20 `include_replies=true` 的一页里混过**别人的根推**和「推荐关注」账号对象；12-21 复测不再出现，但按 `author.id` 过滤照留（防御，成本为零）；
+> ③ 12-20 上游一页 41 条只显示 20 条；12-21 复测不再截断、页间连续。仍每页查 `local_display_truncated`：出现才在报告写「本周丢 X 条」、条数类指标按下限。
 > 字段是 snake_case：`created_at` / `favorite_count`（点赞）/ `retweet_count` / `reply_count` / `bookmark_count` / `view_count`（字符串，先转数字）。
 
 分完页后拆**三堆**，后面所有口径都基于这个拆分：
@@ -94,7 +94,7 @@ twitter(action="user_info", user_name="你的账号")
 
 API 拿不到折叠区，精确 spam 比例测不出来。可用的间接证据：
 
-1. ~~`tweet_replies_v2` 翻到底仍少于 `reply_count` → 折叠~~：12-20 起不可用。上游一页四十多条只显示 20 条（N-197），返回数 < `reply_count` 必然发生，和折叠无关。
+1. ~~`tweet_replies_v2` 翻到底仍少于 `reply_count` → 折叠~~：先别用。12-20 的每页截断 12-21 已修（N-197 已归档），但返回里混着根推和别的对话的广告（N-57），「翻到底、筛完仍少 = 折叠」没复测过。
 2. `twitter(action="search", query="to:你的账号")` 全周索引数远小于 replies 总和——12-20 起 `search` 时常报 502（N-89），失败就跳过这条，不当「0 条」。
 3. 抽样看漏出评论者的昵称 / `author.followers_count` / `author.created_at`（注册日期）→ 批量注册引流号特征。**这是现在最稳的一条。**
 
