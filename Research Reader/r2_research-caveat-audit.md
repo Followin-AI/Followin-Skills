@@ -61,7 +61,7 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 > 🔴 **取数前先认块（N-86，2026-08-12 实测）**：解析层会静默扩展出额外候选 ticker，**每个候选都是一个平级结果块，顺序不保证主匹配在前**（实测 `ASML.AS` 的 `[0]` 是空块、数据在 `[1]`）。
 > ① ⛔ **禁止用 `research_reports[0]` 取数**　② 逐块比对 `query_ticker` == 本次标的，**只认相等的块**　③ ⛔ **禁止用 `meta.total` 判条数**（它数的是块）
 
-同 r1 步骤 1 的全部铁律：query 必带研报意图词（红线 12）／`time_range` 已于 2026-08-03 修复可传，`limit` 单页仍被 10 硬顶，但 **2026-08-12 起返回体带 `meta.pagination.next_cursor`，可翻页枚举完**（N-81 销案）——按上方翻页口径，subject 家数是 90 天内全量（满 10 页停时是下界），**mention 只审最新 10 张、标下界**（N-38 部分修复）／`default_fanout_fallback` 警告是假阴性别重试（N-21）／机构名先归一再按「机构+标题+日期」去重（N-38 + N-3）。
+同 r1 步骤 1 的全部铁律：query 必带研报意图词（红线 12）／`time_range` 已于 2026-08-03 修复可传，`limit` 单页仍被 10 硬顶，但 **2026-08-12 起返回体带 `meta.pagination["fundamentals.research_reports"].next_cursor`，可翻页枚举完**（N-81 销案）——按上方翻页口径，subject 家数是 90 天内全量（满 10 页停时是下界），**mention 只审最新 10 张、标下界**（N-38 部分修复）／`default_fanout_fallback` 警告是假阴性别重试（N-21）／机构名先归一再按「机构+标题+日期」去重（N-38 + N-3）。
 
 > ⚠️ **快评 + 完整版合并要补一条（2026-10-05 实测）**：r1 的「同机构 + 同日 + 同 TP」判据**漏掉"快评后完整版当天上调 TP"**——实测 GS 2026-08-26《First Take: Solid quarter…》TP 285，同日完整版 TP 285→300，TP 不同所以不会被合并。追加：**同机构 + 同日 + 任一篇标题含 First Take / Quick Take → 计家数时合并，以非快评那篇为准**；逐篇地基里快评可保留，但须注"已被同日完整版取代，别引其 TP"。
 > 同批另见 N-3 复现：GS 两篇标题 / 日期 / TP 逐字相同、`event_id` 不同——服务端"按 event_id 去重"去不掉这种，客户端三元组去重照做。

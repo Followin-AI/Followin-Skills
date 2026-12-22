@@ -102,7 +102,8 @@ NOW_MS=$(( $(date +%s) * 1000 ))
 
 数字和名单从配置文件读，**不凭记忆填**：
 
-- 运营账号 `@[你的账号]` / 频次上限 / 内容配比 / 内容红线 → `references/operations-plan.md` §一 §二 §三 §七
+- 运营账号 → `config.md` 的 `ACCOUNT`（唯一权威）
+- 频次上限 / 内容配比 / 内容红线 → `references/operations-plan.md` §二 §三 §七
 - 人设 & 语气 → `references/voice-guide.md`
 - 黄金时段 → `references/content-calendar.md` + `performance-review/references/audience-profile.md`
 - 竞对 / KOL 名单 → `competitor-watch/references/competitor-list.md` · `engagement/references/kol-targets.md`
