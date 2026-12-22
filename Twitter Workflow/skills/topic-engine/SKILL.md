@@ -227,14 +227,14 @@ reweight = 时效×0.4 + 数据×0.3 + 争议×0.2 + 热度×0.1
 | `topic-engine-quota-$WEEK.json` | `week_published_count` · 各类型 count · `category_pct`(0-1) · `main_engine_pct`(0-1)。**跨周文件 → 持久目录** |
 | `topic-engine-top5-$DATE.json` | `top5[]{rank,id,title,content_type,pyramid_tier,layer_b_label,viral_potential,raw_score,reweight,final_score,layer_b_evidence,bonus,time_window?,angles[]}` · `angles[]{letter,pattern(整串如 "#4 历史平行线"),hook,reverse_consensus,counter_risk,closing_line,when_to_pick}` · 可选顶层 `diversity{}` `execution_order[]` `cut_candidates{}` |
 | `topic-engine-readlog-$DATE.txt` | 第零步 Read 凭证 |
-| 简报追加 `## 🏆 选题表 · HH:MM` | 7 段：元信息 / 一览表(12 列) / 多样性 / 配额警示 / 5 个选题块(共 15 角度) / 执行序 / 接驳；frontmatter `modes` 加"选题" |
+| 简报追加 `## 🏆 选题表 · HH:MM` | 7 段：元信息 / 一览表(12 列) / 多样性 / 配额警示 / 5 个选题块(共 15 角度；§8 降级态 3 块 9 角度) / 执行序 / 接驳；frontmatter `modes` 加"选题" |
 
 > **latest 索引兜底**：`$DATE-latest.txt` **缺失时**补写（`echo <json 绝对路径> >`）。
 > 🔴 **仅限缺失——文件已存在时绝不改写**：这是 trend-scout 的命名空间，两方都写会把 latest 指回更旧的 json。
 
 ## 10. 输出前自查（任一不过禁止输出，补做重跑）
 
-⓪ 第零步文档已读（有 readlog）① 候选池接力（模式自适应 floor）② 层 B 落盘 + ②.r 子进程回执真扫凭据 **+ ②.rt 每份回执 `retweets_dropped` 是实数**（没有它就没人知道剔转推有没有真跑，而漏剔会让别人的转推凑成 🔴 双 hit 直接砍掉你的选题）③ 配比（`CATEGORY_CAP` / 主引擎 ≥70%，**两者未配置各记 n/a 不阻塞**）④ Top5 结构完整（**降级态见 §8：候选 3-4 → Top 3 + 警告，此时 ④ 按"已按 §8 降级并标注"计 PASS**）④.5 每个 angle 6 字段齐 ④.6 叙事型周配额 ⑤ 至少 1 条高传播潜力 ⑥ 简报追加（5 块 / 15 角度 / 7 段 / frontmatter）。
+⓪ 第零步文档已读（有 readlog）① 候选池接力（模式自适应 floor）② 层 B 落盘 + ②.r 子进程回执真扫凭据 **+ ②.rt 每份回执 `retweets_dropped` 是实数**（没有它就没人知道剔转推有没有真跑，而漏剔会让别人的转推凑成 🔴 双 hit 直接砍掉你的选题）③ 配比（`CATEGORY_CAP` / 主引擎 ≥70%，**两者未配置各记 n/a 不阻塞**）④ Top5 结构完整（**降级态见 §8：候选 3-4 → Top 3 + 警告，此时 ④ 按"已按 §8 降级并标注"计 PASS**）④.5 每个 angle 6 字段齐 ④.6 叙事型周配额 ⑤ 至少 1 条高传播潜力 ⑥ 简报追加（5 块 / 15 角度，§8 降级态 3 块 / 9 角度；7 段 / frontmatter）。
 
 ## 11. 接驳
 
