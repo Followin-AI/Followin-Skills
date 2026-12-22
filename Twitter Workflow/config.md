@@ -118,7 +118,7 @@ trend-scout 会如实标注哪几路因为缺配置跳过了，你据此再补�
 **① 账号锚定** —— 所有拉自家数据的调用一律用上面的 `ACCOUNT`（唯一权威）。
 仍是 `@___` 或找不到 `config.md` → **停下来让用户先填**，别拿占位符去调 API。
 填了但 `user_info` 的 `results[0]` 没有 `id`（不存在的 handle 返回 `{"data":{}}`，封号返回 `UserUnavailable` / `Suspended`），**或**拿这个 id 调 `user_tweets` 过滤后一条推文都没有 → 任一命中就**同样停下来让用户核对 handle**（填错、改名、销号或封号，见 caveats N-90），别拿空数据出报告。
-🔁 拿到的数字 id 建议记进本文件（如 `ACCOUNT_ID`）：2026-12-20 起 `user_tweets` 只收 id，不收用户名（caveats N-196）。
+🔁 拿到的数字 id 建议记进本文件（如 `ACCOUNT_ID`）：拉推文传 `user_id`，账号改名后照样拉得到。
 ⚠️ `ACCOUNT` 与 MCP 登录账号无关：登录账号只决定"能不能发推"，不决定"分析谁的数据"。
 
 **② 目录** —— 落盘走 `STATE_DIR` / `BRIEF_DIR`。🔴 **指向 `/tmp` 直接停下来报错**（macOS 上的 `/private/tmp/…` 就是 `/tmp`，同样算），这是硬检查不是提示。

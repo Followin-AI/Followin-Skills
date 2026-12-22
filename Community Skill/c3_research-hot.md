@@ -61,7 +61,6 @@ args: ticker(可选，指定则跳过榜单直接出笔记)
 3. Top 5 单行（上方格式）
 4. 今日名詞（如「研報點名」「目標價」）＋免责声明
 
-> ⚠️ 排版示例此前写作 `多 22：空 0`，**已按 N-39 移除**——那个多空比是 mention 层连带混算，不是机构共识（**N-39 至今未修**）。
 > ✅ 抬头**可以**写「本週」了（N-37 已修），但日期区间要用返回的 `date_from`→`date_to`，例：「📌 本週研報點名榜｜07/27–08/03」。
 
 ### 层 2：研究笔记（榜序前 5 名里有带目标价专题报告的全部出，或指定标的）
@@ -204,7 +203,7 @@ args: ticker(可选，指定则跳过榜单直接出笔记)
 - **meta.warnings 与成败判定（2026-10-05 实测改写）**：每次调用（层 1 聚合榜、层 2 detail 钻取）后读一次 `meta.warnings`，但**成败不看 warning**：
   - 层 1 榜单调用**必带** info 级 `ticker_unresolved`（`"No ticker was resolved from query …"`）——这是无 ticker 的聚合模式，属正常，忽略。成败看 `results.fundamentals.research_report_most_mentioned[0].items` 是否非空（注意：榜单**不在** `research_reports` 下）。
   - 层 2 成败看 `results.fundamentals.research_reports` 中 `query_ticker`==本标的的块是否存在（N-86 认块）。
-  - 截断看 `meta.pagination["fundamentals.research_reports"].has_more`（键名本身含点，N-142），不靠 warning。此前预期的 `research_report_limit_capped` 键实测从未出现。
+  - 截断看 `meta.pagination["fundamentals.research_reports"].has_more`（键名本身含点，N-142），不靠 warning。
   - **翻页（2026-10-15 改，不依赖层间排序；N-142）**：`has_more:true` 时**可能还有专题报告没拿到**——卡片流 subject 与 mention 混排、统一按 `report_date` 倒序，首页没有 subject 不代表没有专题（10-15 实跑 Top 5 首页全是 0 篇专题）。按 `next_cursor` 翻页（`cursor` 原样回传，其余参数一字不改，含 `verbosity`），每页逐张按 `match_type` 分层，判停只看卡片日期：
     - 入选（或带 args `ticker`）的标的：翻到 `has_more:false`。层 2 已传 `time_range="30d"`，服务端只返回窗口内的卡，`has_more:false` 就是到了窗口下限。专题可能排在任何一页（10-15 NVDA 在第 3、9 页，AMD 在第 4 页），同一机构取最新目标价还要看到提及层的 old→new，所以没有更早的停点。
     - 选标的阶段：翻过 `date_to` 前 21 天（某页最后一张卡早于这一天；刚好等于这一天要再翻一页）还没见到任何专题，就可判时效不合格、停翻跳过；见到专题的照上一条翻完。

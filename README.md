@@ -87,12 +87,12 @@ Skills are written in Claude Code's slash-command format (YAML frontmatter + Mar
 | **`metrics`** | Prices & quotes (crypto / US equities / ETFs / indices / FX / commodities), OHLCV history, technical indicators, FRED macro series, economic calendar, US-stock fundamentals (financials, valuation, peers, analyst ratings, Beat/Miss, EPS estimates), and **structured broker research reports** (report cards, target prices, thesis / catalysts / caveats) |
 | **`news`** | Four-source aggregation — `media` / `twitter` / `telegram` / `research` — with trending mode, multi-language originals, and 100+ crypto TG channels auto-classified into 10 topic buckets |
 | **`signal`** | KOL calls, top-trader & whale positions, insider trading (Form 4 + Senate + House), 13F institutional holdings |
-| **`twitter`** | Search, user profiles & timelines (by user ID), followers / followings, tweet replies & conversation context, list & community timelines, regional trends |
+| **`twitter`** | Search, user profiles & timelines (by handle or user ID), followers / followings, tweet replies & conversation context, list & community timelines, regional trends |
 | **`subscription`** | Watchlist inbox for KOL-call symbols — subscribe, list, check unread (pull-based; no server push) |
 
 **Conventions that matter:**
 
-- US stocks are `asset_type="tradfi"`, crypto is `asset_type="crypto"` — always explicit, `news()` included (the old "never pass it to `news()`" exception was retired after the 2026-10-01 re-test).
+- US stocks are `asset_type="tradfi"`, crypto is `asset_type="crypto"` — always explicit, with one exception: a `news()` search (non-empty `query`) leaves `asset_type` out, because passing it drops relevant results with no warning. `news()` trending mode (empty `query`) takes it (caveats N-145).
 - **Entities go in the `keywords` array, intent goes in `query`** (e.g. `metrics(keywords=["GCUSD","CLUSD"], query="行情", asset_type="tradfi")`). Packing `*USD` commodity codes into the `query` string silently returns nothing — caveats N-105 / N-106.
 - **Structured broker research (研报) goes through `metrics`, not `news`.** `news(sources=["research"])` is for raw research-source *article* discovery; report cards, target prices, and thesis/catalyst fields come from `metrics` with an explicit research intent in the query (e.g. `metrics(keywords=["<T>"], query="research reports")` — red line 12).
 - **`signal()` needs explicit `categories`.** A bare ticker no longer fans out (it returns `no_match`); list the categories you want — `categories=["kol_call","insider_trading","institutional"]` in one call still costs a single quota unit (caveats N-113).
@@ -116,11 +116,11 @@ Numbered in recommended onboarding order — 01 is the deepest dive, 06 the ligh
 
 ### 01 — Multi-Agent Stock Analysis
 
-19 virtual analysts (8 legendary investors + 5 modern masters + 6 quant analysts) score independently, a risk manager constrains position size, and a portfolio manager makes the call — 21 agents total. Modeled on the ai-hedge-fund architecture. Its 11-call sequence covers the full official due-diligence orchestration. Analyst personas live in [`references/01_agent-prompts.md`](./references/01_agent-prompts.md).
+19 virtual analysts (8 legendary investors + 5 modern masters + 6 quant analysts) score independently, a risk manager constrains position size, and a portfolio manager makes the call — 21 agents total. Modeled on the ai-hedge-fund architecture. Its 13-call sequence (plus paging for insider filings and research) covers the full official due-diligence orchestration. Analyst personas live in [`references/01_agent-prompts.md`](./references/01_agent-prompts.md).
 
 ### 02 — US Stock Earnings Report
 
-Three-dimensional single-stock earnings review: financial Beat/Miss + media sentiment + macro backdrop, plus broker research and a signal fanout (insiders / 13F / KOL calls). Requires a specific ticker or company name.
+Three-dimensional single-stock earnings review: financial Beat/Miss + media sentiment + macro backdrop, plus broker research and a signal section (insiders / KOL calls). Requires a specific ticker or company name.
 
 ### 03 — US Stock Divergence Scan
 
@@ -216,7 +216,7 @@ cp "Research Reader"/*.md ~/.claude/commands/
 ```
 
 ⚠️ **It won't pick stocks for you** — every skill needs a ticker to start. For discovery use the Earnings Screener or the Divergence Scan.
-⚠️ At most 10 reports come back per ticker, often 3–5 institutions after dedup. **Any "N institutions think X" is a floor, not the street** — all four are required to say so in their output.
+⚠️ Reports come back 10 to a page, and the skills page through up to a cap. **Unless the output says it paged to the end, read "N institutions think X" as a floor, not the street.**
 
 Full write-up in **[`Research Reader/README.md`](./Research%20Reader/README.md)**; real sample outputs from one live INTC run in **[`docs/研报投研台样张.md`](./docs/研报投研台样张.md)**.
 
@@ -262,7 +262,7 @@ It is not a trend finder — it only reads the accounts *you* name. It strips th
 | **Decision loop** | Every trade records *why* + 1w/1m/3m review prompts; lessons feed back into the pre-trade checklist |
 | **Weekly** | Holdings & sector evolution, KOL behavior, account-quality review, **your own decision-quality review** |
 
-Three checks run automatically, because the ways this goes wrong are all silent. **Did we pull every account?** — a coverage table marks each one pulled / empty / failed, so none can quietly go missing. **Did we get all their tweets?** — one API call returns 20 items, which won't cover a wide window, so the script warns when a pull didn't reach back far enough. **Did everything we pulled get written down?** — a hook checks the files before letting you end the session. On top of that, one rule everywhere: **every number must trace to a data source or a stated principle. No basis, no number.**
+Three checks run automatically, because the ways this goes wrong are all silent. **Did we pull every account?** — a coverage table marks each one pulled / empty / failed, so none can quietly go missing. **Did we get all their tweets?** — one API call returns a single page, which won't cover a wide window, so the script warns when a pull didn't reach back far enough. **Did everything we pulled get written down?** — a hook checks the files before letting you end the session. On top of that, one rule everywhere: **every number must trace to a data source or a stated principle. No basis, no number.**
 
 Install (skill directory, not a command):
 

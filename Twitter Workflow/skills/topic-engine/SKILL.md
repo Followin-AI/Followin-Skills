@@ -172,9 +172,9 @@ reweight = 时效×0.4 + 数据×0.3 + 争议×0.2 + 热度×0.1
 
 ## 7. 层 B 差异化严判（默认必跑 + 2h 缓存）
 
-`BENCHMARK_KOLS + BASELINE_KOLS` × `twitter(action="user_tweets", user_id=…)` 近 24h（`user_tweets` 只收数字 id：名单里缓存每个 KOL 的 id，没有就先 `user_info` 取 `results[0].id`） → 落盘 `<WORK_DIR>/topic-engine-layer-b-$DATE.json`（含 `scan_timestamp`，<2h 复用缓存）。EXPECTED_KOL 数从配置派生，**勿写死**。
+`BENCHMARK_KOLS + BASELINE_KOLS` × `twitter(action="user_tweets", user_id=…)` 近 24h（名单里存了 id 就传 `user_id`，没存就传 `user_name`） → 落盘 `<WORK_DIR>/topic-engine-layer-b-$DATE.json`（含 `scan_timestamp`，<2h 复用缓存）。EXPECTED_KOL 数从配置派生，**勿写死**。
 
-- **必抽数**：单账号原始返回旧上游 65-172K 字符、12-20 换上游后约 2–3 万字符，仍按大载荷处理 → **Agent 子进程内立刻 jq** 抽 `text`(280字) / `author.screen_name` / `created_at` / `view_count`（字符串，`tonumber`）；先丢掉没有 `text` 的记录（结果里夹着推荐账号对象，2026-12-20 起）；per-account cap：媒体号 20、个人 KOL 30。子进程返回 >10K 字符 → 拒收重跑。**禁止跳过基线组省 token。**
+- **必抽数**：单账号一页有几万字符，按大载荷处理 → **Agent 子进程内立刻 jq** 抽 `text`(280字) / `author.screen_name` / `created_at` / `view_count`（字符串，`tonumber`）；先丢掉没有 `text` 的记录；per-account cap：媒体号 20、个人 KOL 30。子进程返回 >10K 字符 → 拒收重跑。**禁止跳过基线组省 token。**
 - **🔴 必须剔转推**：jq 抽取时剔掉转推（`include_replies=false` **只过滤回复不过滤转推**）。判据：**首选 `retweeted_tweet` 字段非空**（结构性，2026-07-30 实测确认——非转推时为 `null`，转推时含被转原文与真实作者 `retweeted_tweet.author.screen_name`；12-20 换上游前叫 `userName`）；该字段缺失时回退 `text` 以 `RT @` / `RT@` 开头。实测 stacy_muur 20 条里 7 条转推（35%），两个判据 7/7 重合。
   **这里漏剔的后果最狠**：对标账号**转的别人的推**会被算成"标杆已发"，
   配上基线组再一命中就是 🔴 双 hit ——**"直接砍，永不豁免"**。

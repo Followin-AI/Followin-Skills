@@ -14,7 +14,7 @@ SKILL.md 给的是**阈值和判定**，这里是**口径和怎么算出来的**
 | 健康度 | `中位 views / 平均 views` | <0.70 触发腰部诊断；再算"去掉 Top2"后的值做二分 |
 | 周净增粉 | 本周快照 − 上周快照 | 必须来自落盘的快照文件，不能凭报告里的数字相减 |
 | 作者回复率 | 作者回复过**他人**评论的原推数 / 全部原推数 | 严口径，剔除自评促推 |
-| 视频占比 | 原推中 `extendedEntities.media[].type` 含 `video` 的条数 / 全部原推数 | 目标 ≥10%。`animated_gif` / `photo` 不算视频；没有 `extendedEntities` = 无媒体。整批返回都不带该字段时记 n/a（不当 0%） |
+| 视频占比 | 原推中 `media[].type` 含 `video` 的条数 / 全部原推数 | 目标 ≥10%。`animated_gif` / `photo` 不算视频；没有 `media` = 无媒体。整批返回都不带该字段时记 n/a（不当 0%） |
 
 ER 没有普适的"优秀线"。不同领域、不同粉丝量级差一个数量级，**唯一有意义的基准是你自己近 4 周的实测值**。
 
@@ -31,10 +31,10 @@ twitter(action="user_tweets", user_id="<id>", include_replies=true)
 → 只留同时有 text 和 author、且 author.id == 你的 id 的记录
 ```
 
-> 🔴 **2026-12-20 换上游后的变化**（Followin MCP N-196；②③ 属 N-197，12-21 复测已修、已归档）：
-> ① `user_tweets` 12-20 起只收 `user_id`；12-21 晚起传 `user_name` 也行（服务端换算），已有 id 照传 id；
-> ② 12-20 `include_replies=true` 的一页里混过**别人的根推**和「推荐关注」账号对象；12-21 复测不再出现，但按 `author.id` 过滤照留（防御，成本为零）；
-> ③ 12-20 上游一页 41 条只显示 20 条；12-21 复测不再截断、页间连续。仍每页查 `local_display_truncated`：出现才在报告写「本周丢 X 条」、条数类指标按下限。
+> 🔴 **读返回时**（Followin MCP N-196）：
+> ① `user_tweets` 传 `user_id` 或 `user_name` 都行，已有 id 照传 id；
+> ② 按 `author.id` 过滤，防止混进别人的推；
+> ③ 每页查 `local_display_truncated`：出现才在报告写「本周丢 X 条」、条数类指标按下限。
 > 字段是 snake_case：`created_at` / `favorite_count`（点赞）/ `retweet_count` / `reply_count` / `bookmark_count` / `view_count`（字符串，先转数字）。
 
 分完页后拆**三堆**，后面所有口径都基于这个拆分：
