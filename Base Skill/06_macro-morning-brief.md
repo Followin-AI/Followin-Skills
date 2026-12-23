@@ -60,7 +60,7 @@ args: watchlist
 
 **Batch 2：上一交易日数据 + 榜单**
 ```
-5. metrics(query="economic calendar", country="US", date_from="<最近交易日>", date_to="<最近交易日>", limit=50)   # 上一交易日已发布数据的 actual / estimate
+5. metrics(query="economic calendar", country="US", date_from="<最近交易日>", date_to="<最近交易日>", sort_by="hot", limit=50)   # 上一交易日已发布数据的 actual / estimate
 6. metrics(query="biggest gainers",    asset_type="tradfi", limit=30)
 7. metrics(query="biggest losers",     asset_type="tradfi", limit=30)
 8. metrics(query="most active stocks", asset_type="tradfi", limit=30)

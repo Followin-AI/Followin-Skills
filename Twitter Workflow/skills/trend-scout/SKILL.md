@@ -72,13 +72,13 @@ NOW_MS=$(( $(date +%s) * 1000 ))
 - 🔴 **`change` 字段是「美元变动量」不是「百分比」**（实测 META `change:-9.18` / `previousClose:593.41` → 真实 **−1.55%**）。
   百分比必须自己算：`change / previousClose × 100`。**危险在于数值会巧合吻合**——META 的 −9.18 与新闻标题「crashes −9%」看着对上，
   直接拿去和新闻交叉核实会得到**假的"核实通过"**（那 −9% 是盘后跌幅、−9.18 是美元，两个数毫无关系）。写进简报的涨跌幅一律用自算的 %，并注明基准。
-- 🔴 **盘后/盘前拿到的是上一个 regular 收盘，不是当前价**：看 `_quote_session`（`regular_inactive` = 已收盘）与 `_quote_cache`（`last_regular`）；`^VIX`、外汇、商品和多数小盘股没有 `_quote_session`（N-139），这时看 `as_of`，不在美东 9:30–16:00 内一律当最近收盘。
+- 🔴 **盘后/盘前拿到的是上一个 regular 收盘，不是当前价**：看 `_quote_session`（`regular_inactive` = 已收盘）与 `_quote_cache`（`last_regular`）；`^VIX`、外汇、商品和多数小盘股没有 `_quote_session`（N-157），这时看 `as_of`，不在美东 9:30–16:00 内一律当最近收盘。
   这时 metrics 的 price 是 8+ 小时前的收盘，而**新闻里的盘后价才是当下真相**——「价格铁律」在此时段是反的（见 §6 修正）。
   盘后事件（财报后跳水）标注 `regular 收盘 X（−a%）｜盘后另跌约 b%（来源：新闻，未取到一手盘后价）`，两个数分开写、别混。
 - 🔴 **不带 `asset_type` 的 query 会同时返币和同名 ETF**：`query="BTC price"` 返回 BTC 币 64,140 **和** Grayscale Bitcoin Mini ETF 28.08 两条。
   必须按 `_asset_type` 筛（crypto vs tradfi），别把 28.08 当比特币价。crypto 一律显式传 `asset_type="crypto"`。
   - 🚨 批量写法：`metrics(keywords=["BTC","ETH","SOL","BNB","XRP"], query="行情", asset_type="crypto", verbosity="detail")`，每批 ≤5（§2.5）。旧的 query 串写法 `query="BTC ETH SOL BNB XRP price"` 2026-10-01 实测对加密代码仍可用（一次全回），可作客户端不接受数组时的回退；**tradfi 的商品 / 指数代码没有可用的 query 串写法**（见下一条）。
-  - ⚠️ `time_range` <1d 有 bug（返一个月前数据），小时级用 `interval`。
+  - ⚠️ `time_range` 小于 1 天返回空、照扣 1 额度（N-10），小时级用 `interval`（query 要写历史意图）。
 - 可用 tradfi symbol（**一律走 `keywords` 数组**，2026-10-01 实测）：`^GSPC ^IXIC ^DJI ^VIX ESUSD GCUSD SIUSD CLUSD BZUSD NGUSD DXUSD EURUSD USDJPY`（`USO` / `UUP` 这类 ETF 也可用，但已不需要拿它们当代理）。写法：`metrics(keywords=["GCUSD","CLUSD","BZUSD","DXUSD","^VIX"], query="行情", asset_type="tradfi")`，每批 ≤5。🔴 **`*USD` 商品代码写进 query 串整批返空且不报错**（实测 `query="GCUSD CLUSD BZUSD ESUSD 行情"` → 0 结果、`status:"ok"`）——旧记载"CLUSD 返 0 / BZUSD 静默丢弃 / 原油只有 USO"（N-30）只在 query 串路径成立，数组路径 WTI 与布油期货价直接可取（N-106）。`NGUSD` 不再是 402。⚠️ **`^DXY` 走数组也被静默丢弃且无 warning**，美元指数用 `DXUSD`。`GOLD` / `OIL` 别名仍会解析成同名美股，不要用。
 - 国债 / 经济日历 / CPI：国债曲线 `metrics(query="treasury yield curve")`（2026-10-01 实测返回干净的 1 行；旧写法 `"US 10 year treasury yield curve"` 会把 curve 误抽成 CRV 并返回多行重复，若仍用旧写法须按 `_resolved_from_keyword` 去重，细节见 `references/source-list.md` §MCP 坑位）。经济日历 `metrics(query="economic calendar", country="US", sort_by="hot", date_from=$DATE, date_to=$DATE+14天)`——**`country="US"` 必传**，不传返回韩国 / 印度等地事件；**`sort_by="hot"` 必传**，不带时按时间排、默认 10 行全是当天低重要度事件，下周的 CPI 根本排不进来（N-128，2026-10-09 复现）。事件名按 N-130 认（核心 CPI 环比叫 `Core Inflation Rate MoM`）。FRED 指标走 `metrics(keywords=["CPIAUCSL",…], categories=["macro"])`。
 - **商品一手价口径**：黄金 `GCUSD`、WTI `CLUSD`、布油 `BZUSD`、白银 `SIUSD` 均为期货价（返回行 `exchange:"COMMODITY"`），走 keywords 数组直接取，口径写"期货"。🔒 拿不到就按「价格数据铁律」标「未取到一手价」，**禁引用新闻里的涨跌幅当数据**。

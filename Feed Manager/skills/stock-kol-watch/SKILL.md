@@ -215,7 +215,7 @@ python3 ~/.claude/skills/stock-kol-watch/scripts/filter_tweets.py \
 mcp__followin__metrics(keywords=["<T1>","<T2>",…], query="行情", asset_type="tradfi", verbosity="concise")
 ```
 
-`asset_type="tradfi"` 必传；每批 ≤5 个 ticker（2026-10-01 实测批量正常，超出的在 `meta.warnings` 报 `keyword_count_over_max`），同时并行 ≤4 批。非交易时段返回的是上一常规收盘，标"最近收盘"。判断方法：**以 `as_of` 为主**——早于今天或不在该标的交易所的常规时段内（美股 = 美东 9:30–16:00；`.KS` / `.T` / `.HK` 等按当地时段）一律标"最近收盘"。`_quote_session` 字段有就参考（`regular_inactive` = 最近收盘），但别指望它：N-139 记它只有部分大盘股有，2026-10-08 美东盘中实测 TSM / AVGO 在 concise 和 standard 下也都没有，同批 14 个标的无一带它。在常规时段内的标"盘中 <当地时区> HH:MM"（如"盘中 美东 11:09"）。返回 `price / change / open / previousClose / dayHigh / dayLow / yearHigh / yearLow / marketCap / volume`。
+`asset_type="tradfi"` 必传；每批 ≤5 个 ticker（2026-10-01 实测批量正常，超出的在 `meta.warnings` 报 `keyword_count_over_max`），同时并行 ≤4 批。非交易时段返回的是上一常规收盘，标"最近收盘"。判断方法：**以 `as_of` 为主**——早于今天或不在该标的交易所的常规时段内（美股 = 美东 9:30–16:00；`.KS` / `.T` / `.HK` 等按当地时段）一律标"最近收盘"。`_quote_session` 字段有就参考（`regular_inactive` = 最近收盘），但别指望它：盘中普遍没有（N-157），2026-10-08 美东盘中实测 TSM / AVGO 在 concise 和 standard 下也都没有，同批 14 个标的无一带它。在常规时段内的标"盘中 <当地时区> HH:MM"（如"盘中 美东 11:09"）。返回 `price / change / open / previousClose / dayHigh / dayLow / yearHigh / yearLow / marketCap / volume`。
 **调用后逐个比对"请求代码 vs 返回 `symbol`"**（N-159）：代码会被静默改写，`status:"ok"`、无 warning。2026-10-08 实测 `DX-Y.NYB` → `DXUSD`、`CL=F` → `CLUSD`（同一资产换了写法，可用，落盘注明返回代码）；若改写成了别的资产（N-159 记有 `NG`→天然气期货、`ANTA`→港股安踏），该标的标"未取到数据"，不顶替。
 
 ⚠️ **三个必踩的坑（全部实测过）**：

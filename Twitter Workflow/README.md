@@ -1,6 +1,6 @@
 # Twitter Workflow
 
-> 📌 **本目录从 [`Apatheticco/twitter-ops-template`](https://github.com/Apatheticco/twitter-ops-template) 同步而来，README 以该仓为准**（那里是开发主源，本目录是快照）。下方安装命令已适配 Followin-Skills 的目录结构。
+> 📌 **以本目录为准**。它最初从 [`Apatheticco/twitter-ops-template`](https://github.com/Apatheticco/twitter-ops-template) 同步而来，那边停在 2026-10-09，之后的更新（包括推特接口的新写法）都只在这里。
 
 **一套跑在 Claude Code 上的 Twitter 日运营工作流**——把「扫热点 → 选题 → 写稿 → 互动 → 复盘」这条链路拆成 7 个可组合的 Skill（外加一个可选的台账 Skill），用真实市场数据驱动，每一步都可以人工接管。
 
