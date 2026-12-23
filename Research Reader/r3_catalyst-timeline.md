@@ -22,7 +22,7 @@ args: ticker(必填，可多个，每个 1–4 额度), horizon(可选，默认 
 
 | 参数 | 必填 | 默认 | 说明 |
 |------|------|------|------|
-| ticker | ✅ | — | 一个或多个美股代码（双重上市的用本地代码，N-143），**每个 1–4 额度**（首页有专题报告就是 1）。多个时每批 ≤4 路并发（SSE 红线 2）|
+| ticker | ✅ | — | 一个或多个美股代码（双重上市的用本地代码，N-143），**每个 1–4 额度**（首页有带催化剂的专题报告就是 1）。多个时每批 ≤4 路并发（SSE 红线 2）|
 | horizon | 否 | 180d | 前瞻窗口。超出窗口的进"远期"折叠区，不丢弃 |
 
 ## ⚠️ 先说清楚这条时间线是什么
@@ -66,8 +66,11 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 > 🔴 **每篇只返回前 2 条催化剂**（2026-10-05 实测，生产端与 followdao-test 一致；`limit` 调到 1/2/10、query 写成 "research report catalysts" 都解不开，且该字段**没有 `truncated` 标记**）。真实条数看 `detail_sections.catalysts`——实测 MU 首页可见 20 条 / 报告内共 81 条，AVGO 20 / 57。同一响应里 `key_points`(3) / `risks`(2) / `data_points`(3) / `caveats`(1) 也被同样截断。
 > 产出必须写"可见 X 条 / 报告内共 Y 条"，**任何"近期没有节点"的结论都要加上"在可见样本内"**。X / Y 一律在 **N-3 报告去重（机构+标题+日期）之后**计——同一份报告双 `event_id` 会把两个数都抬高（2026-10-05 实测 NVDA 去重前 20 / 54、去重后 18 / 49）；系列版本（v2 / v3）不在这里扣，因为各版本露出的条目不同（见步骤 4）。
 
-> ⚠️ **时效闸**：卡片流 subject 与 mention 混排、按 `report_date` 倒序（N-142），首页是最新的卡片，但不一定有 subject——「最新 subject 距今」取本批 `subject_reports` 的最大 `report_date`，本批没有 subject 就写「本批无专题报告」。
-> 📄 **翻页口径**：首页有 subject 就停（1 额度）。首页 0 张 subject 且 `has_more:true` 时，带 `cursor=<next_cursor>`、其余参数不变继续翻，翻到第一张 subject 出现的那页、尽头或**满 4 页**为止，每页 1 额度——被大量提及的票首页常常全是 mention（2026-10-15 实测 MU 第 3 页、AMD 第 4 页才出现 subject），只看首页「本标的」主时间线会很薄。满 4 页仍没有就按「本批无专题报告」出，不再翻。
+> ⚠️ **时效闸**：卡片流 subject 与 mention 混排、按 `report_date` 倒序（N-142），首页是最新的卡片，但不一定有 subject——「最新 subject 距今」取本批 `subject_reports` 的最大 `report_date`，本批没有 subject 就写「翻到 <本批最早报告日> 仍无专题报告」（已到尽头写「可见范围内无专题报告」），⛔ 不要写成「没有机构写过这只票」。
+> 📄 **翻页口径**：本页有**带催化剂的 subject**（`detail.catalysts` 非空）就停，首页就有的话是 1 额度。本页没有且 `has_more:true` 时，带 `cursor=<next_cursor>`、其余参数不变继续翻，翻到第一张带催化剂的 subject 出现的那页、尽头或**满 4 页**为止，每页 1 额度。
+> · **为什么要翻**：被大量提及的票首页常常全是 mention，只看首页「本标的」主时间线会很薄。
+> · **为什么要看催化剂**：专题报告可能一条催化剂都不带（2026-12-23 实测 8 篇 subject 有 3 篇是 0 条：高盛 MU、德银 ORCL、摩根大通 AMD）。
+> · **满 4 页仍没有就停**，按已翻到的内容出，写明翻到哪一天。离上次财报越久，subject 排得越靠后（AMD 首张 subject：2026-10-15 在第 4 页，12-23 在第 5 页），加一两页解决不了；用户点名要更全时再往下翻。
 > 研报库本身也会停更，返回里没有新鲜度提示（N-164①）。
 > 最新 subject 距今 **>21 天**时，【领读】第一句写"本时间线基于 <日期> 前的报告"；来源行写明本批报告日期跨度与本批最新报告日（取本批最大 `report_date`，不等于整库最新入库日）。⛔ 不要把一批财报前的报告排出来的"前瞻"当成当下的前瞻。
 
@@ -109,9 +112,9 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 
 **`time_std.type` 实测 22 种取值**，且**同义异写严重**：
 `relative`(9) `year`(8) `quarter`(6) `month`(4) `datetime`(4) `date`(3) `event_relative`(3) `null`(2) `range`(2) `relative_period`(2) `rolling_window`(2) `deadline`(2) `recurring`(2) `relative_event`(2) `fiscal_quarter`(2) `half-year`(1) `half_year_range`(1) `relative_year`(1) `date_range`(1) `quarter_range`(1) `half_year`(1) `period`(1)
-**2026-10-05 起又见到 12 种**：`relative_window` `quarter_end` `fiscal_year`（MU/AVGO 实跑）· `relative_range` `half` `month_range` `reporting_period`（r4 查 TSM 实跑）· `fiscal_period`（NVDA 首页）· `approximate_date` `deadline_month` `earnings_event` `conditional`（NVDA 30d / MU 第 2 页）· 2026-10-08 r4 查 AVGO 又见 `year_range` `approximate`；10-08 r4 查 NVDA 又见 `calendar_year` `open_ended` `after`，anchor 出现 `2026-12/2027-early`、`2026-Q4/2027` 这类写法；`sort` 为 `9999` 的条目可能没有 `type` 键，也可能带（如 `relative` / `earnings_event` / `conditional`），一律先按 `sort` 值判；2026-10-12 caveats 复核又见 `date_window` `year_end` `by_date` `week` `as_of`（N-41 维护全量已见值清单）。取值集合**仍在增长**，见下方自检②。
+**2026-10-05 起又见到 12 种**：`relative_window` `quarter_end` `fiscal_year`（MU/AVGO 实跑）· `relative_range` `half` `month_range` `reporting_period`（r4 查 TSM 实跑）· `fiscal_period`（NVDA 首页）· `approximate_date` `deadline_month` `earnings_event` `conditional`（NVDA 30d / MU 第 2 页）· 2026-10-08 r4 查 AVGO 又见 `year_range` `approximate`；10-08 r4 查 NVDA 又见 `calendar_year` `open_ended` `after`，anchor 出现 `2026-12/2027-early`、`2026-Q4/2027` 这类写法；`sort` 为 `9999` 的条目可能没有 `type` 键，也可能带（如 `relative` / `earnings_event` / `conditional`），一律先按 `sort` 值判；2026-12-23 实跑 MU / AMD / ORCL 又见 `early_year` `ongoing` `quarter_onward` `multiple_periods` `relative period`；2026-10-12 caveats 复核又见 `date_window` `year_end` `by_date` `week` `as_of`（N-41 维护全量已见值清单）。取值集合**仍在增长**，见下方自检②。
 
-**⚠️ 四组同义异写必须先合并**：`half-year` / `half_year` / `half_year_range` / `half` ｜ `event_relative` / `relative_event` ｜ `quarter` / `quarter_range`（`fiscal_quarter` / `fiscal_period` 单走财季，不并进自然季）｜ `deadline` / `deadline_month`
+**⚠️ 五组同义异写必须先合并**：`relative_period` / `relative period`（带空格，2026-12-23 见）｜ `half-year` / `half_year` / `half_year_range` / `half` ｜ `event_relative` / `relative_event` ｜ `quarter` / `quarter_range`（`fiscal_quarter` / `fiscal_period` 单走财季，不并进自然季）｜ `deadline` / `deadline_month`
 
 **`time_std.anchor` 也要读**（2026-10-05 实测）：`anchor` 常比 `sort` 更诚实——`sort="2026-10-01"` 时 anchor 是 `"2026-Q4"`；`sort="2026-10"` 时 anchor 是 `"FY2026-Q4"`；`sort="2026"` 时 anchor 是 `"2026-01-01/2030-12-31"`。**anchor 含 `Q` / `H` / `FY` / `/` / ` to ` 时，按 anchor 定精度，不按 sort。**（2026-10-05 实测 anchor 还会是 `"FY2027-Q2 to FY2027-Q3"`——` to ` 与 `/` 同义，都按区间拆）
 
@@ -121,7 +124,7 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
    **例外：财报类**（看 `catalysts[].type` 或 `event`，自由文本，如 "earnings"、"guidance"；不是 `time_std.type`）——这类常能从报告上下文锚定，且可能已经发生（实测 UBS 09-23《MU FQ4:26 (Aug) Preview》的 "this call" 就是 9-30 那次财报；GS 08-18 AVGO 的 "heading into the print" 在 Bernstein 09-03《FQ326 recap》之前就已发生）。处置：标"报告日 <report_date> 之后的首次财报"；报告标题含 `Preview` / `FQn`，或本轮已跑 r1 拿到 `next_earnings_estimate`（**复用，不额外调用**）时，据此判断是否已发生，**已发生的移进【已过期】**。
    **锚定来源按序**：① 本轮 r1 的 `next_earnings_estimate`；② **同批**里同标的、同财季、`catalysts[].type` 为财报类的日级条目（2026-10-05 实测 UBS 09-23 MU Preview 的 "this call" 是 9999，同批 HSBC 给了 `01 Oct`——用它锚定，并把它的日期当作这条的**去重时间键**，两家合并计数）；③ 都没有时标"**可能已发生**（报告日 + ≤45 天）"，留在待锚定桶并注明，不进前瞻时间线。⛔ 只凭标题含 Preview 判不了是否已发生。
    
-   1b. ⛔ **相对时间的 sort 是报告日，不是事件日**（2026-10-05 实测）：`type` 属于 `relative*` 族（`relative` / `relative_window` / `relative_period` / `relative_range` / `rolling_window`；`event_relative` / `relative_event` 先走 1c）**且** `sort[:10] == report_date` 时，sort 只是起算点。
+   1b. ⛔ **相对时间的 sort 是报告日，不是事件日**（2026-10-05 实测）：`type` 属于 `relative*` 族（`relative` / `relative_window` / `relative_period`（含带空格写法）/ `relative_range` / `rolling_window`；`event_relative` / `relative_event` 先走 1c）**且** `sort[:10] == report_date` 时，sort 只是起算点。
    实测：Bernstein 09-24 Sumco "within the next 3 months" → `sort="2026-09-24"`；GS 09-24 "in coming quarters" → `"2026-09-24"`；Bernstein 09-24 "now" → `"2026-09-24"`；r4 实跑巴克莱 "in the coming month" → `"2026-09-28"`、高盛 "next several quarters" → `"2026-08-24"`——**全部等于各自的 `report_date`**。字面执行会渲染成日级，且因为报告日早于今天，**被误塞进【已过期】**。
    处置：能从 `time` 原文换算出区间的（"next 3 months" → 报告日起 +3 个月）进**区间桶**；换算不了的按 `time` 原文展示、精度标"**模糊**"。⛔ **不许进日级，也不许进已过期**。
    **例外：`time` 原文能定到具体某一天的**（只限 "yesterday" / "today" / "tomorrow" 这类词）→ 以 `report_date` 为基准换算成那一天，按日级处理，可以进已过期（N-41："yesterday" 的 `sort` = 报告日 −1，是真实日期）。"now" / "currently" / "recently" 不算。
@@ -152,6 +155,10 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
    | `week` | **区间**（该周）| 2026-10-12 实测 |
    | `period` | **区间**（同 `date_range`）| 07-29 已见，原表漏收（初步处置，遇到实例再核对）|
    | `recurring` | **模糊**（周期性事件，不进日级、不判已过期）| 07-29 已见，原表漏收（初步处置，遇到实例再核对）|
+   | `early_year` | 年（标"**年初**"；与 horizon 比时用 `sort` 的起点，不用年中点）| 2026-12-23 实测伯恩斯坦、高盛 MU "early CY27" → `sort="2027-01"`、anchor `"2027"`；按年中点判会被误推进远期 |
+   | `quarter_onward` | 季（标"**起始于**"，不判已过期）| 2026-12-23 实测花旗 "4Q26 onward" → `sort="2026-10-01"`、anchor `"2026-Q4"`；没有终点 |
+   | `multiple_periods` | **区间**（起止取 `time` 原文的首尾两段）| 2026-12-23 实测伯恩斯坦 "H2’26 and Q1’27" → `sort` 和 `anchor` 都只给首段起点 `"2026-07-01"`，照抄会渲染成日级并误判已过期 |
+   | `ongoing` | **模糊**（标"**已在进行**"，不进日级、不判已过期）| 2026-12-23 实测摩根士丹利 NVDA "ramping now" → `sort` 就是报告日；美银 "Ongoing as of December 2026" → `sort="2026-12"` |
    | `as_of` | 同 `9999` 处理（规则 1）| 2026-10-12 实测：sort 就是报告日，表示「截至报告时」，不是事件 |
    | `relative*` 族 | 区间 / **模糊** | 见规则 1b |
    | `event_relative` / `relative_event` | 日（anchor 带日期时）／ 同 1b | 见规则 1c |
@@ -215,6 +222,7 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 ```
 🗓 <TICKER> 研报催化剂时间线 · <日期> · 前瞻 <horizon>
 来源：可见 N 篇研报（N-3 去重后；单页 10 篇，<已到尽头 ／ 仅取首页 ／ 翻到第 P 页 ／ 复用 r1 或 r2 返回、只覆盖到 <日期>>；报告日 <最早>~<最新>）｜可见 M 条催化剂（各报告 `detail_sections.catalysts` 合计 Y 条，每篇只露出前 2 条；M / Y 均按 N-3 去重后计）
+<翻满 4 页仍没有带催化剂的 subject 时加一行：⚠️ 已翻 4 页（到 <本批最早报告日>），仍没有<专题报告 ／ 带催化剂的专题报告>，更早的没有查>
 <最新 subject 距今 >21 天时加一行：⚠️ 本时间线基于 <日期> 前的报告（距今 N 天）；本批最新报告日 <D>>
 
 【🔎 领读】（先写这段，不是最后补）
@@ -314,10 +322,10 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 | 日级占比**逐标的剧烈波动**（2026-10-05 MU ≈20%、AVGO 0%），且全部是每篇前 2 条的截断样本 | 数据特性（N-41）| 按精度分桶，粗的标粗；**不承诺"日历"**。别拿单标的占比当基准 |
 | **每篇只返回前 2 条催化剂**，真实条数在 `detail_sections.catalysts`，无 `truncated` 标记 | 上游截断（2026-10-05 实测，生产与 dev 一致，`limit`/query 措辞都解不开）| 产出写"可见 X / 共 Y 条"；"近期没有节点"只能当线索 |
 | `sort` **13 种形态**、含 `9999` 哨兵 | 上游未归一（N-41）| 步骤 2 的完整归一表；**自检三计数**任一触发就先补规则再出图（执行者不能改文件时按步骤 2 的运行时兜底照常出图）|
-| `type` **已见 44 种取值**（清单以 N-41 为准）且仍在增长、四组同义异写 | 上游未收敛 | 先合并同义写法，再用于**精度降级**（规则 6）；表外 type 进自检② |
+| `type` **已见 49 种取值**（清单以 N-41 为准）且仍在增长、五组同义异写 | 上游未收敛 | 先合并同义写法，再用于**精度降级**（规则 6）；表外 type 进自检② |
 | **`relative*` 族的 sort 是报告日** | 规格陷阱（2026-10-05 实测）| 规则 1b：进区间或"模糊"，⛔ 不进日级、不进已过期（"yesterday" 这类能定到某一天的除外）；`event_relative` 的 anchor 带日期时走规则 1c（按日级、可进已过期）|
 | **精度降级是最大的出错源** | 规格陷阱 | 初版只防 `type=year`，实跑被 `quarter` 打穿（INTC 4 条季度催化剂被误升成日级）；2026-10-05 又被 `fiscal_year` / `deadline` / `date_range` / `range` 打穿。规则 6 的整张表必须全跑，且 `anchor` 优先于 `sort` |
-| 单页只有 10 篇，且**不一定给满** | 上游单页硬顶（N-38）| **首页有 subject 就只取首页（1 额度），没有就翻到出现为止、最多 4 页**（步骤 1 翻页口径）；覆盖标下界；用户点名要更全时再继续翻，每页另计 1 额度（N-81）。实测 F 首页只返回 3 篇 |
+| 单页只有 10 篇，且**不一定给满** | 上游单页硬顶（N-38）| **首页有带催化剂的 subject 就只取首页（1 额度），没有就翻到出现为止、最多 4 页**（步骤 1 翻页口径）；覆盖标下界；用户点名要更全时再继续翻，每页另计 1 额度（N-81）。实测 F 首页只返回 3 篇 |
 | `subject_reports=0` 时仍有催化剂 | 数据特性 | mention 报告的 `detail.catalysts` 照样可用（实测 F 全靠 mention 出催化剂），但须标明"来自行业报告非专题研究" |
 | 催化剂带卖方选择偏好 | 口径特性，非 bug | 强制写进口径声明 |
 | 多标的批量成本线性 | 每标的 1–4 额度，每页约 100K 字符（2026-10-05 实测 MU 101K / AVGO 94K，超出工具输出上限会落盘）| 一律用脚本只抽 `report_date / institution / report_title / subject_name / detail.catalysts / detail_sections / detail.affected_names` 再进上下文；池子大时先用 r0 挑标的，别无差别全扫 |

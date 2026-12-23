@@ -5,6 +5,14 @@ All notable changes to Followin Skills are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Entries are dated; the 1.x version numbers below the fold belonged to the retired npm package.
 
+## 2026-12-23 — r3 翻页实跑后修正
+
+实跑 MU / ORCL / AMD：翻页机制正确（MU、ORCL 首页即停；AMD 翻满 4 页停，40 张无重复、日期连续倒序），改掉实跑暴露的三处：
+
+- 停止条件从「出现专题报告」改为「出现**带催化剂的**专题报告」：8 篇专题报告里 3 篇一条催化剂都没有。
+- 4 页上限不变；到上限时写明翻到哪一天，不再写「本批无专题报告」（AMD 的专题报告在第 5 页）。
+- 降级表补 `early_year` / `quarter_onward` / `multiple_periods` / `ongoing`，`relative period`（带空格）并入 `relative_period`；N-41 清单同步到 49 种。
+
 ## 2026-12-23 — 清理剩余过期说法
 
 - `Twitter Workflow/README.md`：改为以本目录为准（`twitter-ops-template` 停在 10-09）。
