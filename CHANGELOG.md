@@ -5,6 +5,14 @@ All notable changes to Followin Skills are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Entries are dated; the 1.x version numbers below the fold belonged to the retired npm package.
 
+## 2026-12-23 — 清理剩余过期说法
+
+- `Twitter Workflow/README.md`：改为以本目录为准（`twitter-ops-template` 停在 10-09）。
+- `time_range` 小于 1 天：c1、trend-scout 从「返回一个月前旧数据」改为「返回空、照扣 1 额度」（N-10）。`_quote_session` 的引用从 N-139 改到 N-157（c3、stock-kol-watch、trend-scout、盘前追踪）。
+- 根 README 两份：子代理改为「10-08 各实跑过一次」。
+- `docs/` 两份样张：样张原文不动；速查表的形态和额度按现行版本更新，已失效的结论旁加注。
+- Base 06 第 5 路补 `sort_by="hot"`，与同文件的「必须带」一致。12-23 实测单日日历 12 / 22 / 40 行，都没到 50 行上限；12-22 两种排序返回的行相同、只差顺序，原写法没有漏数据。
+
 ## 2026-12-23 — 补通读 12-22 审计没读全的文件；加「推特额度用完就停」
 
 - **推特额度用完**（caveats 新增 N-199）：报错含 `50303`（上游额度）或 `quota_exceeded`（自己账户额度）时，停掉本轮后面所有 `twitter` 调用，不重试、不换 action，告诉用户；没拉到的写「没拉到」，不写「没发推」、不判账号不存在。12-22 上游中断约 26 小时。通用规则在 `Twitter Workflow/config.md`，trend-scout（含 list 子 Agent 模板）、topic-engine、competitor-watch、engagement、performance-review、stock-kol-watch、盘前追踪、Crypto Watchlist 同步。

@@ -96,7 +96,7 @@ claude mcp add --scope user --transport http followin https://mcp.followin.io/v2
 
 1. **盘前报价**（2026-10-09 08:27 ET 盘前实测：NVDA / MU / TSLA 与 SPY / QQQ / DIA 都带 `extendedHoursQuote`，`timestamp` 在调用前 1 分钟内，买卖价差 ≤0.07%；PTC、PCVX 不带（PTC 已连续 4 次缺），三大指数不带；常规时段整个字段消失，N-150 / N-157）：快照带 `extendedHoursQuote` 且 bid / ask 都非空时，盘前价 = (bid+ask)/2，标"盘前报价（买卖中间价）"并注明 `timestamp`；涨跌对快照 `price` 自算。**兜底**：取不到（字段缺失、bid 或 ask 为空）时价格写"最近收盘"，不用新闻里的百分比顶替，按下面第 2、3 条判定；**这类票的盘前涨跌写"盘前无报价"，不判异动（涨跌一项）、不参与按涨跌排序**——快照的 `changePercentage` / `price` 对 `previousClose` 在盘前算出来的是**上一交易日**涨跌，要写就单列并标"上一交易日"（2026-10-09 实测：MU 照 `price` 对 `previousClose` 是 −4.79% 会误判异动，盘前中间价实为 +1.81%；PCVX 无盘前报价，按上一交易日 −2.90% 会被排进组合视角第一）。
 2. **最近收盘**：返回里 `_quote_session=="regular_inactive"` / `_quote_cache=="last_regular"`（N-48）即是上一个 regular 收盘——盘前时段快照的 `price` 仍是旧收盘，标"最近收盘"，不得称为盘前价。
-3. **字段缺失**：没有 `_quote_session`（`^VIX`、外汇、商品和多数小盘股都没有，N-139；2026-10-08 实测美东 10:09 盘中 NVDA / MU / TSLA / PTC / PCVX 与 `^GSPC` / `^IXIC` 全部不带）就看 `as_of`：落在今天美东 9:30–16:00 内才算实时价，早于今天或在此区间外一律标"最近收盘"，不能因为字段缺失就当成实时价。`^VIX` 的 `as_of` 会落在下一交易日盘前而数值仍是上一收盘（N-150），按"最近收盘"写。
+3. **字段缺失**：没有 `_quote_session`（`^VIX`、外汇、商品和多数小盘股都没有，N-157；2026-10-08 实测美东 10:09 盘中 NVDA / MU / TSLA / PTC / PCVX 与 `^GSPC` / `^IXIC` 全部不带）就看 `as_of`：落在今天美东 9:30–16:00 内才算实时价，早于今天或在此区间外一律标"最近收盘"，不能因为字段缺失就当成实时价。`^VIX` 的 `as_of` 会落在下一交易日盘前而数值仍是上一收盘（N-150），按"最近收盘"写。
 
 ### 3. 持仓对应计划
 
