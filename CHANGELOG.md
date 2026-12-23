@@ -12,6 +12,14 @@ Entries are dated; the 1.x version numbers below the fold belonged to the retire
 - **Community Skill**：c5 可选深钻只留喊单（不再列 13F、实盘持仓，与 c4 / c6 一致），内部人另按 c4 取；趋势榜为空时去掉 `time_range` 再取一次；财报日历补 `limit=50` 和翻页；从 c6 📊 过来的走财报速读、🔥 过来的走常规速报；长休市窗口加 `120h`（12-23 实测 news 可用）。c4 明确聚合榜照抄 consensus、只有步骤 2 的行去重，frontmatter 补 `twitter`（按需）。c4 / c5 / c6 样例改到与现行规则一致。
 - **Crypto Watchlist**：喊单方向改为读原文判断，不引用服务端的多空计数（N-155③，每期多 1 次 detail 调用）；订阅未读数不再展示，改看 `latest_ts`（N-190）；推特单独搜索只在混合搜索没有可用帖时才跑。
 - **Feed Manager stock-kol-watch**：starter 名单加 `user_id` 列；画像表改为在名单主表加列（另起一张会让收尾门禁的账号数翻倍）；日报模板补「综合判断 / 观察池」；风险信号分成减仓和止损两档；研报评级改用 `stance_normalized`、首页 0 篇 subject 不等于没有专题报告（N-142）。
+- **口径拍板 13 项**（用户 12-23 定，按建议执行）：
+  - r3 首页没有专题报告时继续翻，出现即停、最多 4 页（每标的 1–4 额度）；"yesterday" / "today" / "tomorrow" 换算成具体某天，按日级处理。
+  - r2 基准根本不是研究（销售台评论、二手新闻汇编）的直接 🔴。r4 同系列多版本：关系边和修正取最新一版，催化剂取并集。
+  - c4 形态 B 返回满 50 行一律按截断处理（N-192）。c6 议员交易的 90 天改按交易日算，与 c4、Base 01 一致。
+  - c2 只在周日跑；`community-post-style.md` 补 c2、c4 形态 B 的字数和 c2 的免责文案。
+  - stock-kol-watch：没拉全的批次不前移 `last_cutoff_utc`（已确认不存在或封号的账号除外）；只看部分账号时 M 仍写名单人数；板块建档条件含挂单。
+  - Crypto Watchlist：200 日线等于 50 日线时，两条长均线都标不可用。
+  - caveats N-41 表外时间值标「模糊」（原写降到年级）；N-67 识别汇编报告以 `report_title` 为主，`report_type` 只当提示。
 - 以上按仓库内文档互相对照修改，除 `120h` 外没有重新实跑。
 
 ## 2026-12-21 — N-197 复测已修，撤掉丢条规避

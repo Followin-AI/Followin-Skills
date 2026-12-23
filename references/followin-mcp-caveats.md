@@ -728,7 +728,7 @@ N-122 是 N-106 的范围扩大版（query 串里的 `*USD` 代码一律被丢�
 - **已见值清单**（唯一维护处；N-154③、N-177②⑤ 不再另列）：
   - `type` 44 种（按首见日期）：07-29 `date` `datetime` `month` `quarter` `quarter_range` `fiscal_quarter` `half-year` `half_year` `half_year_range` `year` `relative_year` `relative` `relative_period` `rolling_window` `event_relative` `relative_event` `range` `date_range` `deadline` `recurring` `period` `null`｜10-05 `fiscal_year` `fiscal_period` `quarter_end` `half` `month_range` `reporting_period` `relative_window` `relative_range` `approximate_date` `deadline_month` `earnings_event` `conditional`｜10-08 `year_range` `approximate` `calendar_year` `open_ended` `after`｜10-12 `date_window` `year_end` `by_date` `week` `as_of`
   - `sort` 形态：`YYYY-MM-DD`、`YYYY-MM`、`YYYY`、ISO datetime、`YYYY-QN`、`YYYY-HN` / `YYYYHN`、`YYYY-FQN`、`YYYY-FY`、`YYYY-FYyy-QN`、`A/B` 区间、尾部 `+`（开区间）、尾部语义后缀（如 `-upcoming-earnings-call`）、`CY` 前缀、哨兵 `9999`
-- **怎么读**：归一与降级以 r3 规则表为准：先判 `9999`；`type` 粒度粗于 `sort` 时以 `type` 为准；`anchor` 含 `Q` / `H` / `FY` / `/` / ` to ` 时按 anchor。财报类 `quarter` / `fiscal_quarter` 的季是指标所属期，不是发布时间，判过期按「季末 + 45 天」。表外新值先按 `time` 原文判，判不了降到年级，并补进 r3 和本清单。
+- **怎么读**：归一与降级以 r3 规则表为准：先判 `9999`；`type` 粒度粗于 `sort` 时以 `type` 为准；`anchor` 含 `Q` / `H` / `FY` / `/` / ` to ` 时按 anchor。财报类 `quarter` / `fiscal_quarter` 的季是指标所属期，不是发布时间，判过期按「季末 + 45 天」。表外新值先按 `time` 原文判，判不了标「模糊」、按 `time` 原文展示，不自创精度，并补进 r3 和本清单。
 - 正面：`catalysts[].security` 可以 ≠ 查询标的，一次钻取能顺带拿到别家的事件日（查 NVDA 得 AMD 竞品事件、查 INTC 得 AAPL 财报日）；`security` 不保证是代码（N-67②）。
 - 历史：07-29「type 共 22 种」「归一成功率 58/60」只对当时样本成立。
 - **依据**：07-29 NVDA+INTC+GOOGL 60 条；10-05 `960fdf70…` / `372a173c…`；10-12 `a0eea254…` / `a7434981…` / `250df662…` / `321003c3…`
@@ -739,9 +739,9 @@ N-122 是 N-106 的范围扩大版（query 串里的 `*USD` 代码一律被丢�
 - 历史：07-29 之前曾误记「MCP 侧无此字段」。
 - **依据**：07-29 四标的；10-05 `c4d18240…`；10-12 `a7434981…`（N-154⑤ 已并入）
 
-### N-67 汇编报告的 `by_name` 是同框噪音；识别改看 `report_title` + `report_type` 〔B〕
+### N-67 汇编报告的 `by_name` 是同框噪音；识别以 `report_title` 为主 〔B〕
 - **现状**（10-12 复测）：晨报、组合、tracker 类汇编报告的 `revision_summary.by_name[]` 列的是同一份报告里的其他公司，与查询标的无关：NVDA 钻取里 Nomura《Morning News & Views - Asia》带出 Info Edge、PB Fintech、TCS 等 9 个无关名字。07-29 不加闸时 NVDA 输出 83% 是无关名字。
-- **怎么读**：识别汇编报告看 `report_title`（含 Morning News / Views / Portfolio / Quant / Weekly / Daily / Tracker）+ `report_type`（strategy / tracker），不再看 `subject_name`。过闸后再用 `by_name`；`mention_context.rationale` 不论过不过闸都保留。关键词是启发式，判别原则是「这份报告有没有统一研究主题」。10-12 `by_name` 新增 `change_pct` 键。
+- **怎么读**：识别汇编报告看 `report_title`（含 Morning News / Views / Portfolio / Quant / Weekly / Daily / Tracker）为主；`report_type`（strategy / tracker）只当提示、不单独作判据——同为 `tracker`，高盛对冲基金持仓监测是噪音，伯恩斯坦 Apple 供应链追踪是真链（10-05，r4 步骤 2）；`subject_name` 可能不含关键词，只作补充。过闸后再用 `by_name`；`mention_context.rationale` 不论过不过闸都保留。关键词是启发式，判别原则是「这份报告有没有统一研究主题」。10-12 `by_name` 新增 `change_pct` 键。
 - **①** `old_target_price` 覆盖率低（07-29 25/96 = 26%，10-12 5/21）：只有 new 的是「当前目标价」，不是「改价」，分开表述。`by_name` 行不带币种，非美元标的按挂牌地判断。
 - **②** `catalysts[].security` 不保证是代码：见过板块名 `"AI SEMICONDUCTOR SUPPLY CHAIN"`、逗号多值 `"373220.KS, 006400.KS"`、非上市 `"Moonshot AI (unlisted)"`。含空格且无 `.` 后缀的单列为板块 / 非上市；含 `,` 的拆开。
 - **③** 正面：`mention_context.rationale` 是机制描述，可读成带方向的 A→B 因果边（如 NVIDIA 是 Nokia AI-RAN 平台的开发伙伴）；但必须读全句，存在自带否定（"…but Bernstein considers a joint project unlikely"）。10-12 起 `rationale` 与 `context_snippet` 逐字相同，读一个即可。过闸后的 `by_name` 能顺带拿到链上别家的目标价（10-12 SpaceX 300、GDS 49），那是单家读数，引用标出处。

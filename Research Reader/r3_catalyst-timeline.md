@@ -4,7 +4,7 @@ description: 把卖方研报里点名的催化剂抽出来，按标准化时间�
 trigger: 催化剂、接下来看什么、有什么事件、前瞻日历、时间线、什么时候有变化、盯什么节点、catalyst、catalyst timeline
 not_trigger: 财报日期是哪天（→ Base 02 / 关注池核实）、研报讲了什么（→ Community c3）、跨源印证（→ r1）、口径审计（→ r2）、经济数据日历（→ Base 06）
 mcp: mcp__followin__metrics
-args: ticker(必填，可多个，每个 1 额度), horizon(可选，默认 180d)
+args: ticker(必填，可多个，每个 1–4 额度), horizon(可选，默认 180d)
 ---
 
 # /r3-catalyst-timeline $ARGUMENTS
@@ -22,7 +22,7 @@ args: ticker(必填，可多个，每个 1 额度), horizon(可选，默认 180d
 
 | 参数 | 必填 | 默认 | 说明 |
 |------|------|------|------|
-| ticker | ✅ | — | 一个或多个美股代码（双重上市的用本地代码，N-143），**每个 1 额度**。多个时每批 ≤4 路并发（SSE 红线 2）|
+| ticker | ✅ | — | 一个或多个美股代码（双重上市的用本地代码，N-143），**每个 1–4 额度**（首页有专题报告就是 1）。多个时每批 ≤4 路并发（SSE 红线 2）|
 | horizon | 否 | 180d | 前瞻窗口。超出窗口的进"远期"折叠区，不丢弃 |
 
 ## ⚠️ 先说清楚这条时间线是什么
@@ -42,7 +42,7 @@ args: ticker(必填，可多个，每个 1 额度), horizon(可选，默认 180d
 
 ---
 
-## 执行流水线（每标的 1 额度）
+## 执行流水线（每标的 1–4 额度）
 
 ### 步骤 1 · 拉报告
 
@@ -66,7 +66,9 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 > 🔴 **每篇只返回前 2 条催化剂**（2026-10-05 实测，生产端与 followdao-test 一致；`limit` 调到 1/2/10、query 写成 "research report catalysts" 都解不开，且该字段**没有 `truncated` 标记**）。真实条数看 `detail_sections.catalysts`——实测 MU 首页可见 20 条 / 报告内共 81 条，AVGO 20 / 57。同一响应里 `key_points`(3) / `risks`(2) / `data_points`(3) / `caveats`(1) 也被同样截断。
 > 产出必须写"可见 X 条 / 报告内共 Y 条"，**任何"近期没有节点"的结论都要加上"在可见样本内"**。X / Y 一律在 **N-3 报告去重（机构+标题+日期）之后**计——同一份报告双 `event_id` 会把两个数都抬高（2026-10-05 实测 NVDA 去重前 20 / 54、去重后 18 / 49）；系列版本（v2 / v3）不在这里扣，因为各版本露出的条目不同（见步骤 4）。
 
-> ⚠️ **时效闸**：卡片流 subject 与 mention 混排、按 `report_date` 倒序（N-142），首页是最新的卡片，但不一定有 subject——「最新 subject 距今」取本批 `subject_reports` 的最大 `report_date`，本批没有 subject 就写「本批无专题报告」，不往后翻页去找。研报库本身也会停更，返回里没有新鲜度提示（N-164①）。
+> ⚠️ **时效闸**：卡片流 subject 与 mention 混排、按 `report_date` 倒序（N-142），首页是最新的卡片，但不一定有 subject——「最新 subject 距今」取本批 `subject_reports` 的最大 `report_date`，本批没有 subject 就写「本批无专题报告」。
+> 📄 **翻页口径**：首页有 subject 就停（1 额度）。首页 0 张 subject 且 `has_more:true` 时，带 `cursor=<next_cursor>`、其余参数不变继续翻，翻到第一张 subject 出现的那页、尽头或**满 4 页**为止，每页 1 额度——被大量提及的票首页常常全是 mention（2026-10-15 实测 MU 第 3 页、AMD 第 4 页才出现 subject），只看首页「本标的」主时间线会很薄。满 4 页仍没有就按「本批无专题报告」出，不再翻。
+> 研报库本身也会停更，返回里没有新鲜度提示（N-164①）。
 > 最新 subject 距今 **>21 天**时，【领读】第一句写"本时间线基于 <日期> 前的报告"；来源行写明本批报告日期跨度与本批最新报告日（取本批最大 `report_date`，不等于整库最新入库日）。⛔ 不要把一批财报前的报告排出来的"前瞻"当成当下的前瞻。
 
 单条结构（实测）：
@@ -122,6 +124,7 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
    1b. ⛔ **相对时间的 sort 是报告日，不是事件日**（2026-10-05 实测）：`type` 属于 `relative*` 族（`relative` / `relative_window` / `relative_period` / `relative_range` / `rolling_window`；`event_relative` / `relative_event` 先走 1c）**且** `sort[:10] == report_date` 时，sort 只是起算点。
    实测：Bernstein 09-24 Sumco "within the next 3 months" → `sort="2026-09-24"`；GS 09-24 "in coming quarters" → `"2026-09-24"`；Bernstein 09-24 "now" → `"2026-09-24"`；r4 实跑巴克莱 "in the coming month" → `"2026-09-28"`、高盛 "next several quarters" → `"2026-08-24"`——**全部等于各自的 `report_date`**。字面执行会渲染成日级，且因为报告日早于今天，**被误塞进【已过期】**。
    处置：能从 `time` 原文换算出区间的（"next 3 months" → 报告日起 +3 个月）进**区间桶**；换算不了的按 `time` 原文展示、精度标"**模糊**"。⛔ **不许进日级，也不许进已过期**。
+   **例外：`time` 原文能定到具体某一天的**（只限 "yesterday" / "today" / "tomorrow" 这类词）→ 以 `report_date` 为基准换算成那一天，按日级处理，可以进已过期（N-41："yesterday" 的 `sort` = 报告日 −1，是真实日期）。"now" / "currently" / "recently" 不算。
    即使 sort ≠ 报告日，`relative*` 的 sort 也只当排序参考：能对上 `anchor` 的 `Q`/`H`/年 的按那一级；`time` 原文能换算出区间的（"in the next 2 years" → 报告日起 +2 年）同样进**区间桶**（2026-10-05 实测这类 sort 会填成终点年 `"2028"` 或终点月 `"2027-09"`，anchor 是报告日）；两样都不行的才标"模糊"。
 
    1c. **事件锚定型相对时间**（`event_relative` / `relative_event`，2026-10-05 实测）：`anchor` 形如 `YYYY-MM-DD <事件名>`（实测 Citi / GS 08-26 NVDA "on the conference call" → anchor `"2026-08-26 conference call"`）时，事件日**就是** anchor 里的日期——按日级处理，**可以进已过期**（那次电话会确实已经开过了）。anchor 不含日期的，才按 1b 处理。
@@ -162,7 +165,7 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 **自检三计数**（归一后、出图前）：
 ① **待锚定率**：`待锚定 / 总数`。实测三标的合计 ≈3%，2026-10-05 MU 5% / AVGO 10%。
 ② **未收录数**：按**条目**计（同一条 sort 形态与 type 都在表外只算 1 条），范围是全部可见催化剂（含关联 / 同框）——形态表匹配不上 `sort`，或降级表与上方 type 清单都没有 `type`。
-③ **可疑日级数**：日级里 `type ∉ {date, datetime, quarter_end, approximate_date, approximate}` 的（1c 锚定的 `event_relative` / `relative_event` 除外），或 `type` 属 1b 的 `relative*` 族且 `sort[:10] == report_date` 的。
+③ **可疑日级数**：日级里 `type ∉ {date, datetime, quarter_end, approximate_date, approximate}` 的（1c 锚定的 `event_relative` / `relative_event` 除外），或 `type` 属 1b 的 `relative*` 族且 `sort[:10] == report_date` 的（1b 例外里已换算成具体某天的，两种情形都不算可疑）。
    ⚠️ 不要拿"`sort[:10] == report_date`"单独判可疑：2026-10-05 实测 Citi 08-26 NVDA《Jul-Q Results Quick Take》的 `datetime` `"2026-08-26T17:00:00-04:00"` 就是当天电话会的准确时间——财报当天写的快评天然撞上这条。
 **① >15%，或 ②、③ 任一 >0 → 先补规则再出图**，不要静默丢进待锚定桶或日级桶。
 **运行时（执行者不能改本文件）触发时**：表外条目按 `time` 原文标"模糊"照常出图，在【口径声明】里逐条列出表外的 `type` / `sort` 原值与所在报告，交给维护者补表；⛔ 不要卡住不出图，也不要自创精度。
@@ -211,7 +214,7 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 
 ```
 🗓 <TICKER> 研报催化剂时间线 · <日期> · 前瞻 <horizon>
-来源：可见 N 篇研报（N-3 去重后；单页 10 篇，<已到尽头 ／ 仅取首页 ／ 复用 r1 或 r2 返回、只覆盖到 <日期>>；报告日 <最早>~<最新>）｜可见 M 条催化剂（各报告 `detail_sections.catalysts` 合计 Y 条，每篇只露出前 2 条；M / Y 均按 N-3 去重后计）
+来源：可见 N 篇研报（N-3 去重后；单页 10 篇，<已到尽头 ／ 仅取首页 ／ 翻到第 P 页 ／ 复用 r1 或 r2 返回、只覆盖到 <日期>>；报告日 <最早>~<最新>）｜可见 M 条催化剂（各报告 `detail_sections.catalysts` 合计 Y 条，每篇只露出前 2 条；M / Y 均按 N-3 去重后计）
 <最新 subject 距今 >21 天时加一行：⚠️ 本时间线基于 <日期> 前的报告（距今 N 天）；本批最新报告日 <D>>
 
 【🔎 领读】（先写这段，不是最后补）
@@ -277,12 +280,12 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 
 · **已过期桶的兑现率**：报告当时在等的事，后来发生了吗？
   这是唯一能回头验证"这批机构的预判准不准"的窗口，别只往前看。
-  ⚠️ **本 Skill 不核兑现**（1 额度预算内拿不到兑现数据）：逐条标"兑现：未核"；需要核实时接 r1（已拿 fundamentals）
+  ⚠️ **本 Skill 不核兑现**（本 Skill 只拉研报，拿不到兑现数据）：逐条标"兑现：未核"；需要核实时接 r1（已拿 fundamentals）
   或 Base 02 财报 Skill，**不在本 Skill 里额外调用**。
 
 【口径声明】
 · 催化剂来自研报正文，带卖方选择偏好——看多的标的利好节点会列得更细
-· 单页 10 篇（<已到尽头 ／ 仅取首页 ／ 复用 r1 或 r2 返回、只覆盖到 <日期>>），且每篇只露出前 2 条催化剂（可见 M / 共 Y 条），本时间线不代表全部覆盖
+· 单页 10 篇（<已到尽头 ／ 仅取首页 ／ 翻到第 P 页 ／ 复用 r1 或 r2 返回、只覆盖到 <日期>>），且每篇只露出前 2 条催化剂（可见 M / 共 Y 条），本时间线不代表全部覆盖
 · 时间精度：日 N 条 / 月 N 条 / 季 N 条 / 财季 N 条 / 半年 N 条 / 年 N 条 / 区间 N 条 / 模糊 N 条 / 待锚定 N 条
 · 点名家数按机构去重；同框 N 条未展开
 · <自检② >0 时加：>表外条目 N 条已按 time 原文标模糊：<type / sort 原值 · 所在报告>，待维护者补表
@@ -312,10 +315,10 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 | **每篇只返回前 2 条催化剂**，真实条数在 `detail_sections.catalysts`，无 `truncated` 标记 | 上游截断（2026-10-05 实测，生产与 dev 一致，`limit`/query 措辞都解不开）| 产出写"可见 X / 共 Y 条"；"近期没有节点"只能当线索 |
 | `sort` **13 种形态**、含 `9999` 哨兵 | 上游未归一（N-41）| 步骤 2 的完整归一表；**自检三计数**任一触发就先补规则再出图（执行者不能改文件时按步骤 2 的运行时兜底照常出图）|
 | `type` **已见 44 种取值**（清单以 N-41 为准）且仍在增长、四组同义异写 | 上游未收敛 | 先合并同义写法，再用于**精度降级**（规则 6）；表外 type 进自检② |
-| **`relative*` 族的 sort 是报告日** | 规格陷阱（2026-10-05 实测）| 规则 1b：进区间或"模糊"，⛔ 不进日级、不进已过期；`event_relative` 的 anchor 带日期时走规则 1c（按日级、可进已过期）|
+| **`relative*` 族的 sort 是报告日** | 规格陷阱（2026-10-05 实测）| 规则 1b：进区间或"模糊"，⛔ 不进日级、不进已过期（"yesterday" 这类能定到某一天的除外）；`event_relative` 的 anchor 带日期时走规则 1c（按日级、可进已过期）|
 | **精度降级是最大的出错源** | 规格陷阱 | 初版只防 `type=year`，实跑被 `quarter` 打穿（INTC 4 条季度催化剂被误升成日级）；2026-10-05 又被 `fiscal_year` / `deadline` / `date_range` / `range` 打穿。规则 6 的整张表必须全跑，且 `anchor` 优先于 `sort` |
-| 单页只有 10 篇，且**不一定给满** | 上游单页硬顶（N-38）| **默认只取首页（1 额度）**，覆盖标下界；用户点名要更全时才用 `cursor` 翻页，每页另计 1 额度（N-81）。实测 F 首页只返回 3 篇 |
+| 单页只有 10 篇，且**不一定给满** | 上游单页硬顶（N-38）| **首页有 subject 就只取首页（1 额度），没有就翻到出现为止、最多 4 页**（步骤 1 翻页口径）；覆盖标下界；用户点名要更全时再继续翻，每页另计 1 额度（N-81）。实测 F 首页只返回 3 篇 |
 | `subject_reports=0` 时仍有催化剂 | 数据特性 | mention 报告的 `detail.catalysts` 照样可用（实测 F 全靠 mention 出催化剂），但须标明"来自行业报告非专题研究" |
 | 催化剂带卖方选择偏好 | 口径特性，非 bug | 强制写进口径声明 |
-| 多标的批量成本线性 | 每标的 1 额度 + 约 100K 字符（2026-10-05 实测 MU 101K / AVGO 94K，超出工具输出上限会落盘）| 一律用脚本只抽 `report_date / institution / report_title / subject_name / detail.catalysts / detail_sections / detail.affected_names` 再进上下文；池子大时先用 r0 挑标的，别无差别全扫 |
+| 多标的批量成本线性 | 每标的 1–4 额度，每页约 100K 字符（2026-10-05 实测 MU 101K / AVGO 94K，超出工具输出上限会落盘）| 一律用脚本只抽 `report_date / institution / report_title / subject_name / detail.catalysts / detail_sections / detail.affected_names` 再进上下文；池子大时先用 r0 挑标的，别无差别全扫 |
 | mention 报告的催化剂常与本标的无关、`security` 可为 null | 数据特性（2026-10-05 实测，N-67 同源）| 步骤 3 的🧺同框桶：只计数不展开 |

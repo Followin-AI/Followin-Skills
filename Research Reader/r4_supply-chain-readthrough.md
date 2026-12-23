@@ -102,14 +102,14 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 > ⚠️ **主题具体、名单却是选股表的篇，人工判**（2026-10-08 AVGO）：伯恩斯坦《China Next Winners》主题是 NPO / SuperPod，rationale 点名 H3C、锐捷，`by_name` 却是大立光 / 舜宇 / 台达 / 广达——按"有没有统一研究主题"的原则降为 ⚠️ 部分保留。
 > 曾试过机械的 `by_name ∩ rationale` 交集判据（2026-10-08 拍板、同日撤销）：它把伯恩斯坦 Apple Tracker（苹果 / 台积电 / 大立光等 6 行）、UBS《Global I/O Semiconductors》（弘塑 5000→4300 真修正）这类真名单也一并丢掉，AVGO 真修正从 3 条降到 2 条，得不偿失。
 
-> ⛔ **`report_type` 不作判据**（2026-10-05 实测）：同为 `tracker`，高盛对冲基金持仓监测是噪音（SNOW / TMO / AXSM / NRG），伯恩斯坦 Apple 供应链追踪却是真链（立讯 / 大立光 / 索尼 / 存储）。
+> ⛔ **`report_type` 不作判据**（2026-10-05 实测）：同为 `tracker`，高盛对冲基金持仓监测是噪音（SNOW / TMO / AXSM / NRG），伯恩斯坦 Apple 供应链追踪却是真链（立讯 / 大立光 / 索尼 / 存储）。`subject_name` 可能不含汇编关键词（10-12 Nomura 晨报，N-67），两个字段都看、以 `report_title` 为主。
 
 **闸的效果（实测）**：NVDA 30 条噪音 / 6 条真链；INTC **0 条噪音 / 16 条真链**；GOOGL 17 条噪音 / 5 条真链。
 **不加闸，NVDA 的输出里 83% 是无关名字。**
 `positioning` 收窄为 `fund positioning` / `hedge fund positioning`：裸词会误伤 UBS《APAC Tech: Positioning for the AI and memory upcycle》这类主题报告（2026-10-08 实测），它的去留按"有没有统一研究主题"判断。2026-10-08 NVDA 又见三篇：J.P. Morgan《Humanoid Robot: Re-assessing sector positioning…》（板块重排 → ⚠️，只留 Orbbec）、巴克莱《Positioning for AI Disruption》、UBS《APAC Tech: Positioning for the AI and memory upcycle》（主题报告 → ✅）——裸词会把三篇一起丢。
 
 > ⚠️ **同一系列的多个版本只算一篇**（2026-10-08 实测）：UBS《Sector Keys September 2026》**v2 / v3 / v4** 分别在 09-22 / 09-23 / 09-28 入库，rationale 几乎相同（v3、v4 都是"Google TPU CoWoS 1.62→2.82 万片/月"），`by_name` 里的大立光降级重复三次。
-> 按「机构 + 去掉版本号 / 日期后的标题」归并，**只留最新一版**——关系边、同链修正、催化剂都按归并后计数。
+> 按「机构 + 去掉版本号 / 日期后的标题」归并：**关系边和同链修正只留最新一版；催化剂取各版可见条目的并集**再去重（同 r3：每篇只露出前 2 条，只留最新一版会丢掉旧版里可见的节点）。篇数和点名仍算 1 篇、1 家。
 
 > ⚠️ **关键词表是启发式，不是白名单。** 遇到新的汇编标题形态要补进去。
 > 判别原则：**这份报告有没有一个统一的研究主题？** 有 → 里面的名字彼此相关；没有（只是"今天的一堆事"）→ 不相关。
@@ -278,7 +278,7 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 | `detail.affected_names` 只是名单，且只给前 5 条 | 接口行为（N-141） | 返回 `{items:[{name, ticker, direction, rating, context_snippet}], total, truncated}`（实测 BofA 一篇 `total:17, truncated:true`——截断如实标注）。⚠️ **2026-10-05 实测：detail 下每篇 `items` 恒截到 5 条**（TSM 26 篇全量 515 / 可见 121），`limit` 不影响。它是**报告主题名单**（与 `by_name` 同性质，**须过步骤 2 的闸**——实测综合周报的 `affected_names` 里是 NetEase / Tencent），**不是本标的的关系边**——关系边仍以 `mention_context` 为唯一来源；`affected_names` 只用于给 `by_name` 补 `direction` 与 `context_snippet`，以及步骤 4 的公司名→代码回填 |
 | **首页 mention 为 0** | 分页 + 按代码分桶（N-66、N-143）| 前提 2。① 双重上市的先换 ADR / 美股代码（实测 `2330.TW` mention 0 → `TSM` mention 26）；② 跑之前先看 `mention_report_returned_count` 与 `has_more`，为 0 **先翻页**（`meta.pagination["fundamentals.research_reports"].next_cursor`，每页 1 额度，最多 5 页）；翻到尽头仍为 0 才走降级分支 |
 | 本标的自己混进"链上邻居" | 数据特性（2026-10-05 实测）| 步骤 1.5 的 SELF 集；`by_name` 与 `catalysts` 一律按「∉ SELF」筛 |
-| 汇编报告制造同框噪音 | 数据特性（N-67）| 步骤 2 的闸（关键词 + 行业分布 + 人工判主题）；关键词表需持续补充；`report_type` 不作判据；闸同时作用于 `by_name` 与 `catalysts`；同系列多版本（v2 / v3 / v4）归并为最新一版 |
+| 汇编报告制造同框噪音 | 数据特性（N-67）| 步骤 2 的闸（关键词 + 行业分布 + 人工判主题）；关键词表需持续补充；`report_type` 不作判据；闸同时作用于 `by_name` 与 `catalysts`；同系列多版本（v2 / v3 / v4）归并为一篇，关系边和修正取最新一版、催化剂取并集 |
 | `old_target_price` 覆盖率仅 26% | 数据特性 | 真修正（old ≠ new）与当前价位分开写；多地上市合并 |
 | `catalysts[].security` 非规范 ticker | 数据特性 | 步骤 4 的五步清洗（缺失 / 逗号多值 / 板块名 / 公司名回填 / 代码格式归一）|
 | detail 下嵌套列表被截断 | 接口行为（2026-10-05 实测）| 每篇 `affected_names` 5 条、`catalysts` 2 条、`key_points` 3 条；`detail_sections` 是全量计数。按抽样口径表述 |
