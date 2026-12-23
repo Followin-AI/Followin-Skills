@@ -82,8 +82,8 @@ After that it's one sentence a day.
 |---------|---------|
 | "run KOL watch" / "pull the latest" | Full pull → daily brief → update ticker/sector notes → recalibrate prices → pass the gate → report the top 3 |
 | "catch up on last night" | Incremental pull from the last checkpoint, **merged into the brief for each tweet's own date** — a batch that crosses local midnight is split across the two days, and each day still has exactly one file (never two files contradicting each other) |
-| "pull 12h" / "pull the last week" | Uses your window instead of the default natural-day split |
-| "today just @XX and @YY" | Pulls only those two — the coverage table marks the rest as not pulled rather than pretending they were |
+| "pull 12h" / "pull the last week" | Uses your window instead of the default natural-day split; if it doesn't reach back to the last checkpoint, the checkpoint stays put and the next default pull fills the gap |
+| "today just @XX and @YY" | Pulls only those two — the coverage table marks the rest as not pulled rather than pretending they were; the checkpoint stays put, so the next default pull catches up on the others |
 
 ### Trades and decisions
 

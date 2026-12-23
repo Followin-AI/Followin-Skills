@@ -17,7 +17,7 @@
 
 ### F3 — 闭市/瘦窗口就不拉
 **根因**：先入为主"没东西"是经验主义陷阱——非交易时段 KOL 仍在发推（且常是深度长文时段）。
-**修法**：预期产出少 ≠ 不拉；瘦窗口照拉，落盘走 lite 协议省的是写不是读。
+**修法**：预期产出少 ≠ 不拉；瘦窗口照拉，省的是写不是读：状态区只改有实质变化的小节。
 
 ### F4 — 重大事件后拿初期快照下结论
 **症状**：财报后第一拉读到"+9%"，实际是盘后初期，收盘完全不同。
@@ -58,7 +58,7 @@
 
 ### F12 — 同名 crypto 劫持 ticker 查询
 **症状**：查某光通信公司的 fundamentals 返回 `asset_kind: crypto`。
-**修法**：ticker 放 `keywords` 数组并**显式传 `asset_type="tradfi"`**（如 `metrics(keywords=["<TICKER>"], query="分析师评级 目标价", asset_type="tradfi")`）；仍被劫持 → 标"暂无 PT 数据"，不编。（2026-10-01 更新：数组入参已恢复可用；本条的劫持场景未用原标的重测）
+**修法**：ticker 放 `keywords` 数组并**显式传 `asset_type="tradfi"`**（如 `metrics(keywords=["<TICKER>"], query="分析师评级 目标价", asset_type="tradfi")`）；仍被劫持 → 标"暂无 PT 数据"，不编。
 
 ## 信号判读端
 
@@ -84,7 +84,7 @@
 ### F17 — 把「提到 X 的研报」说成「X 的研报」
 **症状**："MU 本周有 10 篇研报覆盖"——实际 `subject_report_returned_count: 0`，10 篇全是 KIOXIA/SK海力士/UMC 等别家研报里**捎带提到** MU。
 **根因**：接口把 `subject_reports` 和 `mention_reports` 分开返回，只看总数会合并成一个错误结论。
-**修法**：引用必须写明"出自 <subject> 的研报，X 为 mention"；两个计数分开报。
+**修法**：引用必须写明"出自 <subject> 的研报，X 为 mention"；两个计数分开报；首页 0 篇 subject 不等于没有专题报告，先翻到窗口下限或 `has_more:false`（N-142）。
 
 ### F18 — 研报接口默认没有时间窗口
 **症状**：日报里"今日新增研报"混进一周前的旧报告。

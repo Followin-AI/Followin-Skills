@@ -160,7 +160,7 @@ last_pull_window: Nh
 gap_flag: none
 ---
 # Last Pull State
-> 跑日报 Step 1 读 last_cutoff_utc 定窗口下界；跑完 Step 11 更新本文件。
+> 跑日报 Step 1 读 last_cutoff_utc 定窗口下界；跑完 Step 11 更新本文件（没拉全的批次 `last_cutoff_utc` 保持原值，见 Step 1 P3）。
 > ⚠️ **只存上面 4 行机器状态**，不写批次 TLDR（TLDR 唯一归宿 = `Daily/Daily-Index.md`）。
 ## 历史（最近 5 次）
 | 拉取时间 | 窗口 | 断档 |

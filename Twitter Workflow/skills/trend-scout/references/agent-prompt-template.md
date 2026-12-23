@@ -38,6 +38,8 @@ DATE = <DATE>    THRESHOLD_MS = <THRESHOLD_MS>
 到上限仍不足 → 返回里写「⚠️ 覆盖不足：实覆盖 X.Xh（墙钟 Y.Yh）」（实覆盖 = 各页头块连续时长之和，不是最新减最老）。
 每页读 meta.warnings：reason="local_display_truncated" 时把 message 里的 "showing M/N" 记下，
 返回里写「本页上游 N 条、显示 M、丢 N−M」（12-20 实测一页丢约 80 条；12-21 复测已修，正常不该再出现，出现就是回退）。
+报错里有 50303 或 quota_exceeded = 推特额度用完：立刻停，不重试、不换 action；已拉到的页照常汇总，
+返回首行写「🔴 推特额度用完，拉到第 N 页」+ 报错原文。一页都没拉到就不写回执，不许写成 0 条。
 只保留同时有 text 和 author 的记录（防御：12-20 曾夹过不带 text 的账号对象，12-21 未再出现）。
 
 ── created_at 解析规范（🔴 实测过，别改写）──

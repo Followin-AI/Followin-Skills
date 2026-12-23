@@ -34,16 +34,16 @@ metrics(keywords=["<T>"], query="research reports", asset_type="tradfi",
         date_from="YYYY-MM-DD", date_to="YYYY-MM-DD", limit=10)
 ```
 
-研报返回的可用字段：`institution / analyst / report_date / report_title / report_type`（company update｜strategy｜industry model update｜tracker）、`thesis / novelty / latest_catalyst / key_caveat / consensus_diff`、`rating_current / rating_action`、`revision_summary.by_name[]`（**含 old_target_price → new_target_price + change_pct + ticker**）、`mention_context.mention_direction`（beneficiary｜negative｜neutral｜competitor）。
+研报返回的可用字段：`institution / analyst / report_date / report_title / report_type`（company update｜strategy｜industry model update｜tracker）、`thesis / novelty / latest_catalyst / key_caveat / consensus_diff`、`stance_normalized`（评级用它；`rating_current` 是各家原文，不读）/ `rating_action`、`matched_asset_target_price`（本标的目标价）/ `report_subject_target_price`（报告主体目标价）、`revision_summary.by_name[]`（**含 old_target_price → new_target_price + change_pct + ticker**）、`mention_context.mention_direction`（beneficiary｜negative｜neutral｜competitor）。
 
 **节奏（实测结论，别每日拉）**：实测 MU 在 08-01~08-03 三天窗口返回 **0 篇**（`warnings:["no_research_reports"]`）。研报是**低频事件流**，日频拉只会天天空转。
 → 🟠 **事件触发**（财报后 / 评级潮 / 板块级消息）+ 🔵 **周维度盘点**。
 
 **⚠️ 陷阱（全部实测到）**：
 1. **默认无时间窗口**：不传 `date_from/date_to` 时返回 `time_scope:"all_available_reports"`——会把一周前的研报当成今日新增。**日报/周报引用必须传窗口**，传了会变成 `time_scope:"report_date_window"`。
-2. **`mention` ≠ `subject`**：实测 MU 返回 `mention_report_returned_count:10` 但 `subject_report_returned_count:0`——10 篇全是**别家公司的研报里提到 MU**（KIOXIA/SK海力士/UMC/策略周报），没有一篇以 MU 为主体。**写成"MU 有 10 篇研报"是错的**；引用时必须写明"出自 <subject> 的研报，MU 为 mention"。
+2. **`mention` ≠ `subject`**：首页 10 张可能全是**别家公司的研报里提到 MU**（KIOXIA/SK海力士/UMC/策略周报），写成"MU 有 10 篇研报"是错的；引用时必须写明"出自 <subject> 的研报，MU 为 mention"。反过来，首页 0 篇 subject 也不等于没有专题报告：两层按日期倒序混排（N-142），要带 `cursor` 翻到窗口下限或 `has_more:false`，逐张按 `match_type` 分层后再下结论。
 3. **`content_truncated: true`**：thesis/novelty/consensus_diff 都是**截断摘要**，不是全文。可以引用要点，**不能当 verbatim 原文**。
-4. **`revision_summary` 里的 PT 改动可能不是你查的那只**：`by_name[]` 列的是该研报覆盖的**所有**标的（如 UMC 47→88、Vanguard 94→146）。挑出你要的 ticker，别把别人的目标价安到自己标的上。
+4. **`revision_summary` 里的 PT 改动可能不是你查的那只**：`by_name[]` 列的是该研报覆盖的**所有**标的（如 UMC 47→88、Vanguard 94→146）。挑出你要的 ticker，别把别人的目标价安到自己标的上。`by_name` 可能缺本标的那一行，这时读 `matched_asset_target_price`；查 old→new 要传 `verbosity="detail"`（N-183①③）。
 5. **承销商水分**：IPO 新股静默期满后多家投行集中 Buy——先查发布方是否承销商 + 时点是否静默期刚过。
 6. consensus 只给当前聚合数，不给每家 PT 日期——中位数真实性取决于多少家最近 reaffirmed。新 IPO quiet period 内标"暂无 coverage"。
 
@@ -54,7 +54,7 @@ metrics(keywords=["<T>"], query="research reports", asset_type="tradfi",
 **怎么加**（followin 参考实现）：`news(query="<主题短语>", sources=["research"], time_range="2d", verbosity="detail")` 每日宽扫 1 次，挑与持仓/活跃争议相关的取全文。`sources=["research"]` 2026-10-01 实测可用（返回 `source_quality:"research"` 的独立研究 / 深度文章，0 额度）；⚠️ `verbosity="detail"` 的正文上限是 2000 字符，要全文得去 `source_url` 读原文。
 
 **陷阱**：
-- **识别独立深度只能近似**（N-68 实测：`_source` 字段已不存在，全部条目 `provenance:"feeds"`，`category` 是话题噪音标签）：① `social[]` 里 `kol_info.categories` 含 `"research"` 且正文挂 substack 链接；② `articles[]` 里 `source_quality=="research"`（⚠️ Motley Fool 混入，隔离不干净）。正文恒 `content_truncated`（~300-500 字预览，全文需原始 URL）。
+- **识别独立深度只能近似**（N-68）：`sources=["research"]` 里有 Substack 类独立研究，也混着 Zacks / GuruFocus / Motley Fool / 247wallst 等财经媒体，`source_name` 一律是 `"media"`，要按 `source_url` 域名二次过滤、逐条判相关。社交侧可补：`social[]` 里 `kol_info.categories` 含 `"research"` 且正文挂 substack 链接的帖。
 - 窗口别用 `1d`（常扫出 0 条深度漏判），默认 `2d`。
 - per-ticker query 命中率低；定向找某标的用其**独特主题短语**，别用纯代码；泛主题 query 可能被同名 ticker 劫持。
 - 独立研究本身也无胜率回环——作"加权参考"不作"权威判决"。
@@ -77,7 +77,7 @@ metrics(keywords=["<T>"], query="research reports", asset_type="tradfi",
 
 **是什么**：从 roster 账号的 RT/QT 网络自动发掘候选账号，累积到 `Watchlist/Candidate-Roster.md`（被谁引用/日期/主题）。roster 的自我更新管道。
 
-**怎么加**：Step 3 过滤时顺手记 `retweetedTweet/quotedTweet` 的外部作者（排除 roster 自身互引）。**升级判定放周报**：被 ≥2 roster KOL 引用 ≥3 次/7 天 → 提议加入；连续 2 周 0 引用 → archive。排除：段子私人 / 与股票无关 / 默认头像 0 粉 / 机构官方账号。
+**怎么加**：Step 3 过滤时顺手记 `retweeted_tweet` / `quoted_tweet`（digest 里就是 `[RT @x]` / `[QT @x: …]` 标记） 的外部作者（排除 roster 自身互引）。**升级判定放周报**：被 ≥2 roster KOL 引用 ≥3 次/7 天 → 提议加入；连续 2 周 0 引用 → archive。排除：段子私人 / 与股票无关 / 默认头像 0 粉 / 机构官方账号。
 
 **陷阱**：日维度只累积，**不做升级判定**（升级是周维度，日频判定必然拍脑袋）。
 

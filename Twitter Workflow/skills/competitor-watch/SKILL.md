@@ -71,6 +71,8 @@ description: "监控外部账号 — 对标账号（学 voice / hook / Pattern�
 
 ⚠️ 数据量大，**走 Agent 子进程 + jq 汇总**。`user_tweets` 每页条数不固定（十几到二十条），高频号一周要翻好几页。12-20 的「每页丢条」12-21 复测已修、页间连续（Followin MCP N-197 已归档）。JSON 里的 `"dropped"` 照记（各页 `local_display_truncated` 的 N−M 之和，正常为 0）当哨兵：`dropped>0` 说明截断回来了，该账号 `count` 是下限、WoW 发文量 Δ% 标「样本不全」，并报 caveats。原来的 `search` + `from:账号` 兜底时常报 502（N-89），能用就用（按 `created_at` 裁窗口），失败就标「只覆盖到 X 日」。字段是 snake_case：`created_at` / `view_count`（字符串）/ `favorite_count`；判回复用 `in_reply_to_status_id` 非空。
 
+🔴 **报错含 `50303` / `quota_exceeded` = 推特额度用完**：停掉剩下的账号、不重试；没拉到的账号标「没拉到（推特额度用完）」，不算 0 发文、不进周环比，也不报停更（`config.md` §推特额度用完）。
+
 **账号存活性检查（每次必做）**：**先判名单是否仍是占位符**（`@[账号1]` 这类）→ 是则记「未配置，去填 competitor-list.md」**不报停更**；名单已填的前提下，`user_info` 的 `results[0]` 没有 `id`（不存在返回 `{"data":{}}`，封号返回 `UserUnavailable`），**或**最新推距今 >30 天 → 报警「疑似停更/改名，需人工核实 handle」，**禁止标 N/A 了事**。停更账号采到的是死数据，会连续多周被误读成"我们的采集出问题了"。核实后更新名单。
 🔴 **`ACCOUNT` 自己也要过这道检查**（自家一行、1.3x–10x 甜蜜区都锚在它上面）：`user_info` 的结果里没有 `id`，或 `user_tweets` 过滤后一条推文都没有（N-90）→ 停下报「账号锚定失效」，**不许把自家记成 0 发文 / 中位 0**。
 

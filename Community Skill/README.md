@@ -21,7 +21,7 @@
 | # | 文件 | 一句话定位 | 触发示例 | 单次额度 |
 |---|---|---|---|---|
 | **c1** | [`c1_daily-brief.md`](./c1_daily-brief.md) | 每日早報：晨報(六段完整版)·開盤前瞻(精简版)·刷新(增量补丁)三模式共用一套数据源 | "早報" / "開盤前瞻" / "刷新" | 晨報≈10-13＋關注池÷5 · 前瞻2-3 · 刷新2-3 |
-| **c2** | [`c2_weekly.md`](./c2_weekly.md)（繁/简两版二选一，简体版为 [`c2_weekly.zh-CN.md`](./c2_weekly.zh-CN.md)，触发词相同勿同时安装） | 週報：本週市場底色＋本週主線＋下週已確認事項，周日/周一跑 | "週報" / "本周看点" / "下周有什么" | ≈2＋关注池÷5 |
+| **c2** | [`c2_weekly.md`](./c2_weekly.md)（繁/简两版二选一，简体版为 [`c2_weekly.zh-CN.md`](./c2_weekly.zh-CN.md)，触发词相同勿同时安装） | 週報：本週市場底色＋本週主線＋下週已確認事項，周日跑 | "週報" / "本周看点" / "下周有什么" | ≈2＋关注池÷5 |
 | **c3** | [`c3_research-hot.md`](./c3_research-hot.md) | 研報熱議榜(层1周榜)+研究筆記(层2对 Top 3-5 或指定标的深挖)，周跑 | "研報熱點" / "研报榜" / "给XX写研究笔记" | ≈4-7/周 |
 | **c4** | [`c4_social-pulse.md`](./c4_social-pulse.md) | 熱議標的溫度計：推特情緒×內部人動向兩維交叉，只做客观呈现，不给跟单指令 | "溫度計" / "热议标的" / "推特在吵什么" | ≈7-31/周 |
 | **c5** | [`c5_hot-take.md`](./c5_hot-take.md) | 熱點掃描(三档出稿建议)+速報成稿+財報速讀子型，事件驱动随时触发 | "扫一下热点" / "就XX出一篇" / "XX财报出来了" | 扫描≈2 · 成稿≈1-2 |
@@ -73,7 +73,7 @@ cp "Community Skill"/*.md ~/.claude/commands/
 
 ### MCP 接入
 
-六个模块合计只依赖 Followin MCP 的 3 个工具——`metrics` / `news` / `signal`（不需要 `twitter`）。注册账户、获取 API Key、各 AI 客户端（Claude Desktop / Cursor / Claude Code / Windsurf）的具体配置步骤，统一见仓库根目录 [`README.zh-CN.md`](../README.zh-CN.md) §"接入"。
+六个模块合计只依赖 Followin MCP 的 3 个工具——`metrics` / `news` / `signal`（c4 仅在清单帖正文被截断时按需用一次 `twitter`，走单独的推特额度）。注册账户、获取 API Key、各 AI 客户端（Claude Desktop / Cursor / Claude Code / Windsurf）的具体配置步骤，统一见仓库根目录 [`README.zh-CN.md`](../README.zh-CN.md) §"接入"。
 
 ---
 
