@@ -20,7 +20,7 @@
 
 1. MCP 行为变了：先改「问题登记」里的原条目 → 再同步「现行用法」→ 再 sweep 各 Skill 的内联镜像（`tools/sweep-check.sh`）。
 2. **订正旧结论就改原条目**，不要在别处追加「订正 N-xx」；被推翻的说法在原条目里留一行「历史：」。
-3. 新问题先看能不能并进已有条目；确实要新号，从 **N-199** 起。
+3. 新问题先看能不能并进已有条目；确实要新号，从 **N-200** 起。
 4. 判断 schema 有没有改，看原始 `tools/list`（本机 `docs/internal/probes/mcp_client.py` 可直接请求，该目录不入库），不要看客户端加载后的版本——Claude Code 会把 `["null","array"]` 这类联合类型丢掉，看起来像没声明类型。
 5. 修复销案：条目移到「三、归档」，编号不删；Skill 里的规避动作同步撤掉，旧规避有时会主动降低产出质量。
 
@@ -149,6 +149,7 @@
 - **每页条数不固定、不再截断**（12-21 复测）：`user_tweets` 一页 16~20 条、`list_tweets` 89 条、`tweet_replies` 43 条，全部显示，没有 `local_display_truncated`，翻页前后衔接。`limit` 不再有 20 的上限：不传就是上游整页，传了只在本地截短（带 `showing M/N` 告警），截掉的翻页找不回，所以**拉推文不传 `limit`**；每次调用都扣 1 次额度（N-91）。脚本里「只留有 `text` 和 `author` 的记录」「读截断告警」这两道防御保留，不再触发而已；万一又见到 `local_display_truncated`，按 N-197（已归档）的旧读法处理并重开该条。
 - **账号状态**：不存在的 handle，`user_info` 返回 `results[0] = {"data":{}}`；封号返回 `results[0].data.user_results.result.__typename = "UserUnavailable"`、`unavailable_reason = "Suspended"`；正常账号返回带 `id` 的用户对象。判存活就看 `results[0].id` 是否存在（N-90）。 查无此人时，`username_to_user_id` / `user_tweets(user_name=…)` 报 `twitter user not found: User not found`（12-21 晚起不再是 502，看到它就判不存在、不重试）；`user_info` 仍返回 `{"data":{}}`、不报错，照扣 1 次额度。
 - **`search`**：12-21 晚起 `time_range`（`4h` / `1d` / `1w` / `1m` / `1y`）又能用了，搜索词里的 `since:` / `until:` / `since_time:` / `until_time:` 也由服务端按 UTC 和 `created_at` 再过滤一遍，剔除的条数写在 `meta.warnings`。**只给开始时间（含 `time_range`）可以放心用**；**给结束时间要小心**：Latest 下高频词开头会连续多页 0 条（上游多给约 21 小时，被服务端全剔掉，不是没人发），按作者搜只给结束时间会翻到第 2~3 页就断（另加一个 `since:` 可绕开）。查高频词某个历史时段改用 Top（N-89 首行）。🔴 **12-20 频繁报 `twtapi error (code 502/50201)`，挂在哪类查询上会变**，所以任何 `search` 都按「随时可能 502」处理：失败不重试（失败也扣额度），记这一路没跑，不当 0 条、不据此写「没人发 / 没人提」，也不能当流程里的必经路径（N-89）。12-21 起没再见到 502；0 条不报错也不重试，记「搜索结果存疑」，不当没人发。12-21 晚 Dev 修复后复测：**能翻到第 4~6 页**（每页 20 条新推，不再只有 2 页），20 页记录都带 `created_at` / `text` / 计数（之前的整页缺字段是间歇出现的，单次复测只能说没复现）。脚本里「缺 `created_at` 的记录不进时间窗统计」照留。
+- 🔴 **额度用完就停**：报错里有 `50303`（`Upstream quota is nearly exhausted`，上游的额度）或 `quota_exceeded`（自己账户的额度）时，本轮后面的 twitter 调用全部停掉：不重试、不换 action、不重跑，告诉用户，没拉到的写「没拉到」，不写「没发 / 没人提 / 账号不存在」（N-199）。
 - **已删的 action**：`user_mentions`、`batch_user_info`、`search_users`、`check_follow`、`list_timeline`、`user_about`、`user_timeline`、`space_detail`（工具描述写明 `check_follow` / `user_about` / `space_detail` 上游不支持）。替代：搜账号用 `search(query_type="People")`；批量资料逐个 `user_info` 或 `user_by_id`（`tweets_by_ids` 12-21 晚起一次最多 200 个）；list 只剩 `list_tweets`；提及用 `search` 搜 `@handle`；关注关系没有等价接口。`tweet_quotes`、`tweet_thread` 12-21 晚已恢复（N-196④）。
 - **`article` 长文**：12-21 晚起返回全文，不受 `verbosity` 影响（60 段 7,636 字，四个档位都与直连逐段一致），带 `body_chars_total`；服务端另有 2 万字的保险上限。顶层 `text` 仍是「RT @… t.co」一行，读 `blocks`（N-198 已归档）。
 - **`tweet_replies`**：首条是根推（工具描述写明返回「推文详情 + 对话」）；12-21 晚起广告推已剔掉（同一条从 43 条变 37 条，其余都属本对话）。一级评论按 `in_reply_to_status_id == 根推 id` 筛（N-57）。
@@ -1299,6 +1300,11 @@ N-122 是 N-106 的范围扩大版（query 串里的 `*USD` 代码一律被丢�
 - **⑤** `news(sources=["twitter"])` 是另一条管线，12-20 照常返回（`kol_info.name` / `source_url` / `published_ts`），不受这次换上游影响。
 - **怎么读**：消费推文的 jq / 脚本按②改字段名，`view_count` 先转数字；判 reply 用 `in_reply_to_status_id` 非空；按账号拉推文先 `user_info` 拿 id 并缓存。用户可见的报告里不再出现旧字段名。
 - **依据**：12-20 生产端 `5ef4b75e…`（user_info）/ `709a1dc0…`（user_tweets 默认）/ `f3e7d8c6…` / `060e6fcd…`（include_replies，concise / detail）/ `11c31340…` / `7b66b9eb…`（tweets_by_ids）/ `9fc5ab3e…`（news 推特层）；测试端工具描述（TwtAPI 版）。
+
+### N-199 🔴 推特额度用完：所有 action 一起失败，重试没用 〔D〕
+- **现状**：有两种。① 上游额度用完：`twtapi error (code 503/50303): Upstream quota is nearly exhausted. Request forwarding is temporarily paused.`，查账号、拉推文、搜索全部报这个错，直连上游也一样；12-22 约 09:45 起到 12-23 约 11:55（北京时间）恢复，约 26 小时。② 自己账户的额度用完：返回 `quota_exceeded`（09-09 实测）。
+- **怎么读**：看报错文本里有没有 `50303` 或 `quota_exceeded`。有就停掉本轮后面所有 twitter 调用（换 action、换账号都一样会失败），不重试、不重跑，告诉用户是哪一种：① 只能等上游恢复；② 看 `meta.quota`，等重置或换套餐。没拉到的账号和时段标「没拉到（推特额度用完）」，不写「没发推」「没人提」，也不按 N-90 判「账号不存在」。`news(sources=["twitter"])` 是另一条管线（N-196⑤），可以继续用，但只收录池内账号约一半的帖（N-193），顶替不了按账号全量拉取。报错里没有这两个词的 503 是临时故障，按各 Skill 原来的失败规则处理。
+- **依据**：12-22 本机采集实录，一轮 32 个搜索各重试 3 次、96 次全部白调；12-23 恢复后复测正常。
 
 ### N-197 → 已归档（12-21 复测已修，见「三、归档」）
 

@@ -45,6 +45,7 @@ description: "Twitter 互动运营 — Outbound 抢热评换曝光 + Inbound 评
 🚨 **并发上限**：主进程一条 message 里 followin 调用 **≤4 个**（一次发 12 个会有半数 `-32001` 超时）。
 
 ⚠️ **`search` 和评论列表单次可返数万字符，必须走 Agent 子进程**，直接调会打爆上下文。
+🔴 **报错含 `50303` / `quota_exceeded` = 推特额度用完**：停掉本轮所有 `twitter` 调用、不重试，没扫到的标「没拉到」，不写「没发推 / 没人评论」（`config.md` §推特额度用完）。
 ⚠️ **分页**：`user_tweets` / `tweet_replies` 每页条数不固定（12-21 实测十几到四十多条），覆盖一整天/一整周必须取 `meta.filters_applied.next_cursor` 续调，直到最老一条早于窗口起点。12-20 的「每页丢条」12-21 复测已修、页间连续（N-197 已归档）；返回里若再出现 `local_display_truncated` 告警，就是截断回来了，那一路按下限写、报 caveats。**"他今天没发推"在翻页确认前不成立。**
 
 ### Outbound 目标筛选阈值

@@ -11,7 +11,7 @@ args: topic_or_ticker(可选，点名则跳过扫描)
 
 本 skill 仅供社群运营人员触发使用（群成员不直接交互），随时触发，不设固定档期。定位：承接对方原始诉求里"大事件下来时重点影响的标的"，是全 bundle 事件驱动能力的主要承载模块。运营任意时刻说"扫一下热点"，走两步交互：第一步输出热点扫描菜单（见第 1 节），每条候选自带出稿建议三档；第二步对选中的条目成稿（见第 2 节），产出 300-500 字速报贴。若识别到财报事件，第二步改走第 3 节的专用速读路径，产出固定四句结构。
 
-若触发时带 frontmatter args `topic_or_ticker` 直接点名（如"就 NBIS 出一篇""XX 财报出来了"），跳过第一步扫描，直接进入第二步成稿；触发短语含"财报"关键词，或运营是从 c6 标的速查的"🔥 值得速报"建议衔接过来，同样按点名路径处理，并按第 3 节的识别规则路由到财报速读子型（而不是第 2 节的常规速报模板；外国公司财报除外，走第 2 节，见第 3 节开头）。
+若触发时带 frontmatter args `topic_or_ticker` 直接点名（如"就 NBIS 出一篇""XX 财报出来了"），跳过第一步扫描，直接进入第二步成稿；从 c6 标的速查的"🔥 值得速报"建议衔接过来的，同样按点名路径处理，走第 2 节常规速报；触发短语含"财报"关键词，或从 c6 的"📊 走 c5 財報速讀"衔接过来的，按第 3 节的识别规则路由到财报速读子型（而不是第 2 节的常规速报模板；外国公司财报除外，走第 2 节，见第 3 节开头）。
 
 ## 1. 第一步 · 扫描（热点扫描菜单）
 
@@ -22,11 +22,11 @@ args: topic_or_ticker(可选，点名则跳过扫描)
 | 步骤 | 调用 | 额度 |
 |---|---|---|
 | 1 | `news(空 query, asset_type="tradfi", time_range="24h")` 趋势榜（hot 排序，实测 sort_by_effective="hot"） | 0（4h 窗口不可用，见下） |
-| 1b | 对每条候选 `news(query="<核心名词1> <核心名词2>", time_range="24h", sort_by="relevance", verbosity="concise")`（搜索模式，**不传 asset_type**，见第 2 节步骤 3；**必须按 relevance 排**，理由见下方调用示例），用返回行的 `source_url` 域名数判断"多源"、用最早确认报道的 `published_ts` 判断是否在时效窗口内（上一个美股常规收盘之后，见第 4 节 age gate）；`time_range` 要盖住上一个常规收盘，按距它的小时数取：不足 24 小时用 `24h`，不足 72 小时用 `72h`，否则 `96h`（步骤 1 同此） | 0 |
+| 1b | 对每条候选 `news(query="<核心名词1> <核心名词2>", time_range="24h", sort_by="relevance", verbosity="concise")`（搜索模式，**不传 asset_type**，见第 2 节步骤 3；**必须按 relevance 排**，理由见下方调用示例），用返回行的 `source_url` 域名数判断"多源"、用最早确认报道的 `published_ts` 判断是否在时效窗口内（上一个美股常规收盘之后，见第 4 节 age gate）；`time_range` 要盖住上一个常规收盘，按距它的小时数取：不足 24 小时用 `24h`，不足 72 小时用 `72h`，不足 96 小时用 `96h`，再长（如半日市接长周末）用 `120h`（步骤 1 同此） | 0 |
 | 1c | 菜单候选 ≤5 只批量 `metrics(keywords=["<T1>",…], query="行情", categories=["market"], asset_type="tradfi")` 取菜单里写的涨跌幅；不调则菜单不写涨跌幅 | 1 |
 | 2 | `signal(categories=["kol_call"], query="consensus", asset_type="tradfi", time_range="24h")` 喊单热度佐证 | 1 |
 
-步骤 1 不能短于 24h：2026-07-22 实测 4h 返回 0 篇（`meta.warnings` 报 `asset_type_filter_emptied`，候选池太小被 tradfi 过滤器清空）。时效窗口起点是上一个美股常规收盘（第 4 节 age gate），跨周末 / 休市时 24h 盖不住，步骤 1 与 1b 一起按距上一个常规收盘的小时数放宽到 72h / 96h（见上表 1b）。**不要照搬 c1 第 2 节的台北日期口径**：c1 只在台北工作日早晨跑，c5 随时触发——台北周六晚上、周日跑时距周五收盘已超过 24 小时，按 c1 口径（只有台北周一才放宽）会取 24h、盖不住收盘。这与 N-10（`metrics()` 的 `time_range <1d` 返一个月前旧数据）是两回事，不要混为一谈。
+步骤 1 不能短于 24h：2026-07-22 实测 4h 返回 0 篇（`meta.warnings` 报 `asset_type_filter_emptied`，候选池太小被 tradfi 过滤器清空）。24h / 72h / 96h 也返回空（同一个 `asset_type_filter_emptied`）时，去掉 `time_range` 再取一次（N-146），时效照旧靠步骤 1b 判；去掉窗口仍为空，才算本次没有趋势候选。时效窗口起点是上一个美股常规收盘（第 4 节 age gate），跨周末 / 休市时 24h 盖不住，步骤 1 与 1b 一起按距上一个常规收盘的小时数放宽到 72h / 96h / 120h（见上表 1b）。**不要照搬 c1 第 2 节的台北日期口径**：c1 只在台北工作日早晨跑，c5 随时触发——台北周六晚上、周日跑时距周五收盘已超过 24 小时，按 c1 口径（只有台北周一才放宽）会取 24h、盖不住收盘。这与 N-10（`metrics()` 历史查询的 `time_range` 小于 1 天时返回空、照扣额度）是两回事，不要混为一谈。
 
 **趋势池很小，且趋势榜行不能直接当判据（2026-10-05 实测，2026-10-08 复测）**：tradfi 24h 只返回 3-5 个话题（10-05 为 3 个、10-08 为 5 个），`limit=30` 也不变，"按 `published_ts` 取最近"在这个规模下没有意义；趋势榜每个话题只有一条 AI 摘要，**没有 `source_url`**，判断不了信源是否独立；行上的 `published_ts` 是话题刷新时间，不是事件时间（10-05 实测两条不同话题的时间戳相同到毫秒；10-08 实测中东油价话题行显示 5.5 小时前，搜索到的最早确认报道在 15.1 小时前）。所以"多源""≤12h"一律靠步骤 1b 判，**不跑 1b 的候选只能标 📌 或 🚫，不能标 🔥**。
 
@@ -42,7 +42,7 @@ args: topic_or_ticker(可选，点名则跳过扫描)
 
 ```
 1. news(query="", asset_type="tradfi", time_range="24h")
-   # 趋势模式，quota=0；4h/1h 短窗口不可用（2026-07-22 实测 0 篇，asset_type_filter_emptied），最短 24h；距上一个常规收盘超过 24 小时改 "72h"，超过 72 小时改 "96h"
+   # 趋势模式，quota=0；4h/1h 短窗口不可用（2026-07-22 实测 0 篇，asset_type_filter_emptied），最短 24h；距上一个常规收盘超过 24 小时改 "72h"，超过 72 小时改 "96h"，超过 96 小时改 "120h"
    # content 是 AI 摘要，只作选题；摘要里的数字常自相矛盾（2026-10-05 实测），事实与数字一律取 1b 的原文
 
 1b. news(query="<核心名词1> <核心名词2>", time_range="24h", sort_by="relevance", verbosity="concise")
@@ -109,9 +109,9 @@ args: topic_or_ticker(可选，点名则跳过扫描)
 
 | 步骤 | 调用 | 额度 |
 |---|---|---|
-| 3 | `news(query="<核心名词×2>", time_range="24h")` 补事件细节与推特层原文（**不传 asset_type**） | 0（实测） |
+| 3 | `news(query="<核心名词×2>", time_range=<同步骤 1b 的取法>)` 补事件细节与推特层原文（**不传 asset_type**） | 0（实测） |
 | 4 | 受影响标的 ≤5 一批 `metrics(keywords=["<T1>","<T2>",…], query="行情", categories=["market"], asset_type="tradfi")` 实时快照（含盘前盘后价） | 1 |
-| 5 | （可选，重大事件；并购 / 临床数据类事件跳过）`signal(keywords=["<TICKER>"], categories=["kol_call","insider_trading","institutional","trader_position"], asset_type="tradfi")` 或研报钻取加一层深度 | 1-2 |
+| 5 | （可选，重大事件；并购 / 临床数据类事件跳过）`signal(keywords=["<TICKER>"], categories=["kol_call"], asset_type="tradfi", limit=50, verbosity="concise")` 或研报钻取，二选一加一层深度；要写内部人时另按 c4 第 1 节步骤 2a / 2b 单独取 | 1（内部人另计，每次 1） |
 
 若触发时带 args `topic_or_ticker` 或从菜单选中编号，第 3 步的"核心名词×2"直接取自选中话题/标的名，跳过第 1 节的步骤 1、1b、1c、2（从菜单选中时，1b / 1c 的返回可直接复用）。
 
@@ -122,24 +122,24 @@ args: topic_or_ticker(可选，点名则跳过扫描)
 每步 query 主形态调用示例：
 
 ```
-3. news(query="<核心名词1> <核心名词2>", time_range="24h")
+3. news(query="<核心名词1> <核心名词2>", time_range="24h")   # 窗口按步骤 1b 的取法放宽
    # 搜索模式，quota=0（实测）；核心名词直接取自菜单条目或点名内容；要权威报道可加 sort_by="relevance"
    # 搜索模式不传 asset_type：2026-10-05 实测同一 query 传 tradfi 召回从 8 条降到 2 条，路透 / 彭博 / WSJ 全部丢失且无 warning；asset_type 只在第 1 步趋势榜用
 
 4. metrics(keywords=["<TICKER1>","<TICKER2>",…], query="行情", categories=["market"], asset_type="tradfi")
    # 受影响标的批量快照；每批 ≤5，超出的写在 meta.warnings（keyword_count_over_max），分批补跑
    # 一律加 categories=["market"]：只写 query="行情" 时是否附带基本面块不稳定（同 c1 调用形态铁律）
-   # 快照没有涨跌幅字段，自算 change ÷ previousClose × 100；非交易时段返回的是上一常规收盘，标「最近收盤」：有 _quote_session 按它判；没有（^VIX、商品、多数小盘股，N-139）看 as_of，不在美东 9:30–16:00 内都算最近收盘
+   # 快照没有涨跌幅字段，自算 change ÷ previousClose × 100；非交易时段返回的是上一常规收盘，标「最近收盤」：有 _quote_session 按它判；没有（^VIX、商品、多数小盘股，N-157）看 as_of，不在美东 9:30–16:00 内都算最近收盘
    # 盘中（美东 9:30–16:00）price 就是实时成交价，按 as_of 标「截至 美東 HH:MM」；2026-10-08 实测美东 10:10 取数，XOM / CVX / UAL / DAL / SPY 都没有 _quote_session，也都没有 extendedHoursQuote（盘中不返这个字段，不是缺失）
    # 盘前/盘后：extendedHoursQuote 只有 bid/ask（无成交价、无涨跌字段），用 (bid+ask)/2 对比 price（上一常规收盘）自算，标「盤前報價約」/「盤後報價約」
    # 该字段可能整个缺失（2026-10-05 实测事件主角 PTC 连续 3 次缺失，同批 ADSK / PCVX 有）——缺失时只写「最近收盤 X」＋「本次未取得盤前報價，媒體稱…，以開盤實際報價為準」，不引用新闻里的百分比当数字
    # 外国公司用主挂牌代码（如 keywords=["SU.PA"]），OTC ADR 只作补充：2026-10-05 实测 SBGSY 停在上周五 +3.65%，同时 SU.PA 当天 −9.9%，方向相反
    # 原油 / 黄金等商品只能走数组：keywords=["CLUSD","BZUSD","GCUSD"]（写进 query 串整批返空）
 
-5. signal(keywords=["<TICKER>"], categories=["kol_call","insider_trading","institutional","trader_position"], asset_type="tradfi")
-   # 可选，重大事件才加：喊单/实盘/内部人四维钻取深度（做法同 c4 步骤 2）；不带 time_range，kol_call 行按 symbol 自行筛
+5. signal(keywords=["<TICKER>"], categories=["kol_call"], asset_type="tradfi", limit=50, verbosity="concise")
+   # 可选，重大事件才加：喊单钻取（做法同 c4 步骤 2）；不带 time_range，kol_call 行按 symbol 自行筛、按 source_url 去重；不拉 institutional / trader_position（同 c4、c6）；内部人另走 c4 步骤 2a / 2b
    # 并购 / 临床数据类事件跳过：2026-10-05 实测并购标的 PTC 四类里喊单、实盘整类不返回，内部人只有豁免 / 代扣行和滞后的议员卖出，13F 停在上季末，白花 1 点
-   # 或改走研报深度：metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", time_range="7d", asset_type="tradfi")（做法同 c3 步骤 2）
+   # 或改走研报深度：metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", time_range="30d", asset_type="tradfi")（只取首页最新 10 张卡，1 额度；要写多机构目标价区间，按 c3 步骤 2 翻页，每页另计 1）
 ```
 
 ### 2.2 产出模板：速报体（300-500 字）
@@ -170,7 +170,7 @@ args: topic_or_ticker(可选，点名则跳过扫描)
 
 發生了什麼：輝達向監管機關揭露持有 Nebius（NBIS）9.3% 股份，這是輝達首次公開對這家 AI 算力公司的直接持股。消息一出，市場解讀為輝達親自為自己的算力供應鏈押注背書。
 
-誰受影響：NBIS +17%（截至 16:40，實際漲跌以本次調用回傳為準）｜傳導邏輯：輝達是全球最大 AI 晶片供應商，親自下場持股一家算力公司等同幫其營運模式背書，市場資金跟著追進。
+誰受影響：NBIS $X（+17%，截至 美東 HH:MM；價格與漲跌以本次調用回傳為準）｜傳導邏輯：輝達是全球最大 AI 晶片供應商，親自下場持股一家算力公司等同幫其營運模式背書，市場資金跟著追進。
 
 市場怎麼解讀：
 🐦 多方（推特情緒型 KOL）：輝達自己都下場投資，代表算力荒比想像中更嚴重，這類獨立算力商會持續受惠。
@@ -187,19 +187,19 @@ args: topic_or_ticker(可选，点名则跳过扫描)
 
 **只有美股公司自己的财报才走本节**（2026-10-08 用户拍板）：外国公司财报带动美股的（如三星初估财报 → MU / SNDK），走第 2 节常规速报，「誰受影響」写受影响的美股（代码 + 本次快照 + 传导逻辑），不写外国公司本身的四句速读。运营点名"三星财报出来了"这类外国公司时同样走第 2 节。
 
-识别规则：触发短语含"财报"关键词（如"XX 财报出来了"），或第 1 节扫描菜单里某条候选本身就是财报事件，或运营从 c6 标的速查"🔥 值得速报"衔接过来且该标的当日有财报——三种情形都路由到本节的专用速读路径，不走第 2 节的常规速报模板。
+识别规则：触发短语含"财报"关键词（如"XX 财报出来了"），或第 1 节扫描菜单里某条候选本身就是财报事件，或运营从 c6 标的速查"📊 走 c5 財報速讀"衔接过来——三种情形都路由到本节的专用速读路径，不走第 2 节的常规速报模板。
 
 调用（2026-10-01 实测）：ticker 放 `keywords`，`query` 只放中文意图词。**不要**把 ticker 和英文意图词一起塞进 query 串——`query="<TICKER> earnings beat miss analyst ratings"` 实测仍把 "beat" 当成 ticker（`keywords=["NVDA","BEAT"]`，N-14 未修）。
 
 ```
 metrics(keywords=["<TICKER>"], query="财报 分析师评级", asset_type="tradfi")
-# 返回：fiscal_quarters[0]（earnings_surprise + financial_statement）/ consensus_price / next_earnings_estimate / analyst_grades / analyst_estimates / eps_trend
+# 返回：fiscal_quarters（earnings_surprise + financial_statement）/ consensus_price / next_earnings_estimate / analyst_grades / analyst_estimates / eps_trend
 # 要盘后快照另调：metrics(keywords=["<TICKER>"], query="行情", categories=["market"], asset_type="tradfi")
 ```
 
-**字段名已换代（N-109）**：旧的 `beat_miss` / `latest_quarter` 两个 block 已不存在。超预期数据在 `fiscal_quarters[0].earnings_surprise`（`actual_eps` / `estimated_eps` / `eps_surprise_pct` / `actual_revenue` / `estimated_revenue` / `revenue_surprise_pct` / `report_date`），财报本身在 `fiscal_quarters[0].financial_statement`（`revenue` / `eps` / `netIncome` / `period_end`）。只返最新一季。≈1 点。
+**字段名已换代（N-109）**：旧的 `beat_miss` / `latest_quarter` 两个 block 已不存在。超预期数据在 `fiscal_quarters[0].earnings_surprise`（`actual_eps` / `estimated_eps` / `eps_surprise_pct` / `actual_revenue` / `estimated_revenue` / `revenue_surprise_pct` / `report_date`），财报本身在 `fiscal_quarters[0].financial_statement`（`revenue` / `eps` / `netIncome` / `period_end`）。只返最新一季。两块可能分在 `fiscal_quarters` 的不同元素里，按字段找、别只读 `[0]`；`fiscal_period` 为 null 的那块要先核对 `report_date` 与 `period_end` 是否同一季，对不上不做比较（N-149）。≈1 点。
 
-**财报当晚的数据时差（2026-07-23 实跑发现，2026-10-01 复测仍在，必读）**：财报公布当晚，`fiscal_quarters[0]` 可能还停在**上一季**，或者**只更新了一半**——实测 MU 9/30 盘后发财报，10/1 查到的 `fiscal_quarters[0]` 已有新一季的 `financial_statement`（营收 / EPS），但**整个 `earnings_surprise` 缺失**（没有预期值，算不出超预期幅度）。因此四句结构里的"本季实际 vs 预期"**当晚从第 2 节步骤 3 的 `news()` 返回里取**（媒体与公司披露原文，0 额度），或用市场级日历 `metrics(query="earnings calendar", asset_type="tradfi", date_from, date_to)`（不传 `country`：它按注册地过滤，会漏掉外国注册的美股，N-133；客户端只留 `^[A-Z]{1,5}$` 代码）里该公司那一行的 `epsActual` / `epsEstimated` / `revenueActual` / `revenueEstimated` 自算；写之前先核对 `earnings_surprise.report_date` 是不是本次财报日，不是就不能当本季数字用。
+**财报当晚的数据时差（2026-07-23 实跑发现，2026-10-01 复测仍在，必读）**：财报公布当晚，`fiscal_quarters[0]` 可能还停在**上一季**，或者**只更新了一半**——实测 MU 9/30 盘后发财报，10/1 查到的 `fiscal_quarters[0]` 已有新一季的 `financial_statement`（营收 / EPS），但**整个 `earnings_surprise` 缺失**（没有预期值，算不出超预期幅度）。因此四句结构里的"本季实际 vs 预期"**当晚从第 2 节步骤 3 的 `news()` 返回里取**（媒体与公司披露原文，0 额度），或用市场级日历 `metrics(query="earnings calendar", asset_type="tradfi", date_from=<财报日>, date_to=<财报日>, limit=50)`（不传 `country`，N-22；同日按代码字母序、数字开头的外国代码在前，要用 `cursor` 翻到该公司代码所在位置，每页 1 额度，翻不到就只用 `news()`）里该公司那一行的 `epsActual` / `epsEstimated` / `revenueActual` / `revenueEstimated` 自算；写之前先核对 `earnings_surprise.report_date` 是不是本次财报日，不是就不能当本季数字用。
 
 速读贴固定四句结构，逐条展开：
 
@@ -215,7 +215,7 @@ metrics(keywords=["<TICKER>"], query="财报 分析师评级", asset_type="tradf
 ```
 📌 財報速讀｜GM 通用汽車
 
-營收/EPS：本季營收與每股獲利均優於市場預期（實際數字以本次調用回傳為準）。
+營收/EPS：本季營收 $X 億，市場預期 $Y 億；每股獲利 $A，市場預期 $B，兩項都優於預期（數字以本次調用回傳為準）。
 
 指引：管理層上調全年財測，對下半年需求維持樂觀。
 

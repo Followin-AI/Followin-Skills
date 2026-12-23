@@ -11,7 +11,7 @@ args: ticker(必填)
 
 **别人的研报里，你的标的被放在什么位置上。**
 
-> **版本**：v1.0 ｜ **实测验证于 2026-07-29**（NVDA / INTC / GOOGL / 2330.TW 四标的交叉验证）｜ **2026-10-09 第三轮拍板后复跑**（NVDA，`time_range="30d"` 5 页 5 额度：`075b9f1f` `4b5493a2` `c18b39ef` `858474a8` `7784152b`）｜ **2026-10-09 第四轮拍板后复跑**（同参数 5 页：`89bfe0ab` `b974f51e` `07c27a21` `ada369e1` `d6bb7d78`；真修正仍 16 条，J.P. Morgan《Humanoid Robot》4 行只有评级变动 / 新覆盖的按部分保留规则丢弃）
+> **版本**：v1.0 ｜ 最近实跑 2026-10-15 ｜ 历次变更见 [`CHANGELOG.md`](../CHANGELOG.md)
 >
 > ⚠️ 本 Skill 的设计**被实测推翻过两次**，两条都写在下面的「⛔ 两个反直觉前提」里。
 > 不先读那节就照直觉用，会得出系统性错误的结论。
@@ -30,29 +30,14 @@ args: ticker(必填)
 跨标的修正、关系边、方向判定——**全部来自 mention 报告**，也就是那些"主题是别人、只顺带提到你"的报告。
 
 **含义**：本 Skill 消费的正是 r1 明确禁止用于评级统计的那部分数据（N-19/N-39）。这不矛盾——
-**mention 数据不能当评级票，但可以当叙事关系图**。这是它唯一的正当用法。
+**mention 数据不能当评级票，但可以当叙事关系图**。也可以读其中本标的的目标价与 old→new（N-181①），按单家读数标注。
 
-### 前提 2：⚠️ **查"枢纽票"拿不到产业链——这条与直觉完全相反**
+### 前提 2：产出多少看 mention 的量，不看榜单排名
 
-原设计是"查台积电这类枢纽，收割整条链"。**实测证伪**：
+榜单只按提及次数排，不分层（N-19），排名高不代表产业链产出多。**不要用榜单排名挑标的跑本 Skill**，产出多少跑完才知道。
 
-| 标的 | 榜单位置 | subject | mention | 关系边 | 真链修正 | 对手方 |
-|---|---|---|---|---|---|---|
-| **2330.TW 台积电** | 第 4（70 篇 / 17 家）| **10** | **0** | **0** | **0** | 3 |
-| INTC | 第 6 | 7 | 3 | 3 | **16** | **16** |
-| NVDA | 第 1（125 篇 / 23 家）| 6 | 4 | 4 | 6 | 9 |
-| GOOGL | 第 2 | 6 | 4 | 4 | 5 | 5 |
-
-> 🔄 **2026-10-05 复测：2330.TW 的"零 mention"是代码选择造成的。** 同日查 `TSM`（ADR）得 **subject 0 / mention 26**（翻 3 页至尽头）；查 `2330.TW` 得 subject 10 / mention 0（首页）。两边报告互不重叠，解析层不会把一个展开成另一个。
-> 台积电这类双重上市枢纽，**换 ADR 代码就能拿到整条链**——见参数表的说明。
-
-**根因**：**10 篇单页硬顶是 subject 与 mention 共享的**（N-38）。上表是只取首页的结果；翻页可以取到后面的 mention（N-81）。
-
-**所以：只看首页，被专题覆盖淹没的标的拿不到产业链视角。**
-真正高产的是**有覆盖但没刷满 10 篇**的标的（INTC 型）。
-
-> 📌 **不要用榜单排名挑标的跑本 Skill。** 榜单排名越高，越可能是 2330.TW 那种"全是 subject、零 mention"的形态。
-> **产出多少只能跑完才知道**，跑之前先看 `mention_report_returned_count` 与 `has_more`——为 0 且还有下一页就**先翻页**，翻到尽头仍为 0 才走降级分支（步骤 1）。
+- **双重上市先选对代码**（N-143）：2026-10-05 同日实测，`TSM` 得 subject 0 / mention 26（翻 3 页到尽头），`2330.TW` 首页 subject 10 / mention 0，两边互不展开。这类标的用 ADR / 美股代码跑，见参数表。
+- **首页 mention 少不等于没有**：单页 10 张由 subject 与 mention 共享（N-66），两层混排、按 `report_date` 倒序（N-142）。先看 `mention_report_returned_count` 与 `has_more`，还有下一页就翻；翻到尽头仍为 0 才走降级分支（步骤 5）。
 
 ---
 
@@ -66,13 +51,13 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 
 > ⛔ **`time_range="30d"` 不要与 `date_from` / `date_to` 同传**（同传时绝对区间优先、`time_range` 被静默丢弃，N-153）。翻页带同一组参数加 `cursor`。
 
-> 🔴 **取数前先认块（N-86，2026-08-12 实测）**：解析层会静默扩展出额外候选 ticker，**每个候选都是一个平级结果块，顺序不保证主匹配在前**（实测 `ASML.AS` 的 `[0]` 是空块、数据在 `[1]`）。
+> 🔴 **取数前先认块（N-86，2026-08-12 实测）**：解析层会静默扩展出额外候选 ticker，**每个候选都是一个平级结果块，顺序不保证主匹配在前**（08-12 实测 `ASML.AS` 的 `[0]` 是空块，10-12 又变成 `[0]` 有数据，顺序不固定）。
 > ① ⛔ **禁止用 `research_reports[0]` 取数**　② 逐块比对 `query_ticker` == 本次标的，**只认相等的块**　③ ⛔ **禁止用 `meta.total` 判条数**（它数的是块）
 
-同 r1 步骤 1 的全部铁律（红线 12 研报意图词 ／ N-38 部分修复：`time_range` 已于 2026-08-03 生效可传，`limit` 单页仍被 10 硬顶，但 **2026-08-12 起返回体带 `meta.pagination["fundamentals.research_reports"].next_cursor`，可翻页枚举完**（N-81 销案）——**没翻页才需要把家数标下界** ／ N-21 假阴性警告别重试）。
+同 r1 步骤 1 的规则：query 必带研报意图词（红线 12）／单页最多 10 张卡，用 `cursor` 翻页，没翻到尽头时所有家数、条数都是下界（N-38）／见到 `default_fanout_fallback` 先看返回里有没有 `research_reports`：有就照常用、不重试，没有就改 query 再查（N-21）。
 🔴 **本 Skill 尤其要翻页**：产业链读穿依赖 mention 层，一页只有 10 张，被大量提及的票一周就有几十张。10-15 起卡片流跨层按 `report_date` 倒序（N-142），**逐张按 `match_type` 分层**，不要按数组位置或"subject 在前"去推。
 
-> ⚠️ **加 30 天窗口**（2026-10-08 用户拍板；10-15 起排序已改为跨层按日期倒序，下面"旧 subject 排在最前"的现象不再发生，窗口的作用变为由服务端截住日期下限）：不加窗口时旧 subject 排在最前、白占页数——实测 NVDA subject 21 篇里 19 篇早于 30 天前，占掉第 1、2 页；同时刻加 `time_range="30d"` 首页即为 subject 2 + mention 8。代价是 30 天前的 mention 不再取（旧写法实测 TSM 26 篇跨 06-30~09-22，22 篇早于 9 月）。
+> ⚠️ **带 30 天窗口**（2026-10-08 用户拍板）：由服务端截住日期下限，代价是 30 天前的 mention 不取。
 > 表头仍写报告日期跨度，每条边、每条修正都标 `report_date`，催化剂按步骤 4 分「未来 / 已过期」。
 
 > ⚠️ **`verbosity="detail"` 不能省**（2026-10-08 实测 NVDA）：`concise` 下整个 `detail` 块不返回（没有 `catalysts`），`revision_summary.by_name` 还会被截短（Bernstein《AI Value Chain》detail 7 行、concise 5 行，无截断标记）。每页约 83–96K 字符，会落盘，用脚本按字段解析。
@@ -85,8 +70,7 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 - **停翻条件（按日期下限，先到者为准）**：① `has_more: false`（到尽头）；② 本页最旧一张卡（**不分层**）的 `report_date` **早于今天 − 30 天**；③ **已满 5 页**。10-15 起 subject 与 mention 混排按日期倒序（N-142），任一张卡的日期都能用；带了 `time_range="30d"` 时服务端已截掉更早的卡，② 实际不会触发，留作漏传窗口时的兜底。
 - **翻到尽头（或到页数上限）后 mention 仍为 0** → 走**降级分支**（见步骤 5），只能从 subject 报告的 `detail.catalysts[]` 里捞跨标的节点，产出很少。照实说明，并写明是「近 30 天无 mention」。
 - **mention ≥ 1** → 正常流程。口径声明写「已翻 P 页 / 共 N 篇」；因 ② 停的写「已翻 P 页，mention 已覆盖近 30 天」，因 ③ 停的写「已翻 5 页，未到尽头，mention 只覆盖近 N 天（<最早 mention 日期> 之后）」——被大量提及的票接受这个结果，照实写
-- ⚠️ **没翻到尽头时，缺的是更早的报告——mention 和 subject 都缺**：10-15 起跨层按日期倒序（N-142），没翻到的是窗口内更早日期的全部卡，【本标的单家读数】里的 subject 篇数也是下界。2026-10-15 实测 NVDA（30d）：5 页 50 张只覆盖 10-07~10-13（subject 1：UBS 10-09 TP 300；mention 49），第 5 页仍 `has_more:true`（`fedc5731` … `1c3b2625`，5 额度）。旧情形（10-15 前 subject 全部排完再排 mention）：2026-10-08 实测 AVGO：首页 subject 6 + mention 4，3 页拿到 mention 24 篇、只覆盖 09-18~10-05，第 3 页仍 `has_more: true`——旧的 3 页上限对被大量提及的票只够两周半，所以改成按日期下限。口径声明写明 mention 的日期下限
-- ⚠️ **加了窗口，被大量提及的票 5 页仍到不了 30 天前**（2026-10-08 实测 NVDA）：不加窗口时 5 页拿到 mention 29 篇、只覆盖 09-28~10-07；加窗口能省出约 2 页 subject，但单 09-24~09-27 就有 ≥10 篇 mention，近 30 天估计 80 篇以上。按 ③ 停，写「mention 只覆盖近 N 天」，**不要写成"近 30 天"**
+- ⚠️ **没翻到尽头时，缺的是窗口内更早日期的全部卡，mention 和 subject 都缺**（N-142），【本标的单家读数】里的 subject 篇数也是下界。被大量提及的票 5 页到不了 30 天前：2026-10-15 实测 NVDA（30d）5 页 50 张只覆盖 10-07~10-13（subject 1 / mention 49），第 5 页仍 `has_more:true`。按 ③ 停，写「mention 只覆盖近 N 天」，**不要写成"近 30 天"**，并写明 mention 的日期下限
 
 ### 步骤 1.5 · 自身别名集（SELF）
 
@@ -107,11 +91,11 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 
 **这些跟英伟达毫无关系。** 它们只是恰好和 NVDA 出现在同一份《Asia Morning News & Research Views》里。
 
-**闸的规则**——看 `subject_name`、`report_title` 与过闸后 `by_name` 的行业分布：
+**闸的规则**——看 `subject_name`、`report_title` 与 `by_name` 的行业分布：
 
 | 形态 | 判定 | `by_name` 怎么用 |
 |---|---|---|
-| `subject_name` 或 `report_title` 是**汇编标题**：含 `morning news` / `portfolio` / `quant` / `weekly` / `daily` / `views` / `roundup` / `cross-sector` / `monitor` / `fund positioning` / `hedge fund positioning` / `conviction` / `selloff` / `newsletter` / `equity strategy` / `tech strategy` / `end of week` / `market intelligence` 等，**或跨行业的 `sector keys`**<br>**或**标题是「系列名 - 议题 A; 议题 B」这种**多个互不相关议题拼成的一篇**（2026-10-08 实测 NVDA：J.P. Morgan《China Tech & APAC Internet - read-through from four China stimulus scenarios; cooling components update》，中国刺激政策与台湾散热件同篇；同系列 09-29 一篇同理）<br>**或** `by_name` 横跨 ≥3 个互不相关行业（如银行 + 制药 + 半导体；实测 BofA《European Equity Strategy》的保险 / 公用事业 / 化工 / 矿业）<br>实测样例：`"Asia Morning News and Research Views"`、`"Asia Quant + Fundamental Portfolio for 2H26"`、`"Global and Asian cross-sector research roundup"`、`"Hedge fund positioning and the AI trade"`、`"AI infrastructure selloff opportunities"`、`"APAC Tech Strategy: Sector Keys September 2026 v4"`（UBS，正文 200+ 页）、`"End of Week Market Intelligence: here comes AI..."`（高盛周度策略，2026-10-08 实测） | 🚫 **同框噪音** | **整个丢弃。** 同一份晨报 / 选股篮子里的名字之间没有产业链关系 |
+| `subject_name` 或 `report_title` 是**汇编标题**：含 `morning news` / `portfolio` / `quant` / `weekly` / `daily`（单一行业的周报、日报走下一行）/ `views` / `roundup` / `cross-sector` / `monitor` / `fund positioning` / `hedge fund positioning` / `conviction` / `selloff` / `newsletter` / `equity strategy` / `tech strategy` / `end of week` / `market intelligence` 等，**或跨行业的 `sector keys`**<br>**或**标题是「系列名 - 议题 A; 议题 B」这种**多个互不相关议题拼成的一篇**（2026-10-08 实测 NVDA：J.P. Morgan《China Tech & APAC Internet - read-through from four China stimulus scenarios; cooling components update》，中国刺激政策与台湾散热件同篇；同系列 09-29 一篇同理）<br>**或** `by_name` 横跨 ≥3 个互不相关行业（如银行 + 制药 + 半导体；实测 BofA《European Equity Strategy》的保险 / 公用事业 / 化工 / 矿业）<br>实测样例：`"Asia Morning News and Research Views"`、`"Asia Quant + Fundamental Portfolio for 2H26"`、`"Global and Asian cross-sector research roundup"`、`"Hedge fund positioning and the AI trade"`、`"AI infrastructure selloff opportunities"`、`"APAC Tech Strategy: Sector Keys September 2026 v4"`（UBS，正文 200+ 页）、`"End of Week Market Intelligence: here comes AI..."`（高盛周度策略，2026-10-08 实测） | 🚫 **同框噪音** | **整个丢弃。** 同一份晨报 / 选股篮子里的名字之间没有产业链关系 |
 | **单一行业的定期汇编**——`subject_name` 是一个行业覆盖范围而不是研究命题：周报（如 `"North America Semiconductors Weekly"`）、单行业 `Sector Keys`（`"Asia Semiconductors: Sector Keys"`）、`Tearsheet`、`SemiBytes`、路演纪要（`"Notes from the road"`）、行业追踪 / 月度前瞻（`"Global Semicap Tracker"`、`"Taiwan ODM/Brands: 3-month preview"`）、整个板块重排评级（`"Re-assessing sector positioning … our preferred names"`）| ⚠️ **部分保留** | 只保留 rationale / context_snippet 里点名的公司（实测 Amkor 封装边是真链；2026-10-08 AVGO：UBS 亚洲半导体 Sector Keys 的 16 行只留被点名的联发科；2026-10-08 NVDA：伯恩斯坦 Semicap Tracker 12 行只留 Advantest），其余丢弃。rationale 只点名本标的时等于全丢。**例外：带真修正（old 与 new 均有值且 old ≠ new）的行一律保留进同链修正**，即使 rationale 没点名，标注「来自 <机构>《<汇编 / 行业追踪标题>》」（2026-10-08 用户拍板；实测 NVDA 高盛《Taiwan ODM/Brands》的纬创 281→295、英业达 56→61）；只有当前价位的行（含 old == new、以及只有评级变动没有 old TP 的行，如 2026-10-09 NVDA J.P. Morgan《Humanoid Robot》里 3 行 `"recent downgrade to Neutral; prior rating and date not supplied"`、1 行 `"initiate Underweight"`）仍丢弃——例外只认目标价的 old→new |
 | `subject_name` 是**具体公司或具体产业主题**<br>实测样例：`"Global AI memory strategic partnerships"`、`"Taiwan mature-node foundries and semiconductor design"`、`"Nokia"`、`"Apple Inc."` | ✅ **真产业链** | 全部可用 |
 
@@ -122,8 +106,6 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 
 **闸的效果（实测）**：NVDA 30 条噪音 / 6 条真链；INTC **0 条噪音 / 16 条真链**；GOOGL 17 条噪音 / 5 条真链。
 **不加闸，NVDA 的输出里 83% 是无关名字。**
-2026-10-05 TSM：旧关键词表只拦下 3 篇 / 14 行，**漏放 3 篇 / 39 行**（综合周报的 MUFG / 瑞幸 / 中银、抛售篮子的 HOOD / 肿瘤药 AKTS / CCJ）——上表的新增关键词与行业分布判据就是为这三篇补的。
-2026-10-08 AVGO：10-05 版关键词表命中 3 篇，三篇 `by_name` 都是空的——**一行都没拦到**；UBS《APAC Tech Strategy: Sector Keys》v2 / v3 / v4 与《Asia Semiconductors: Sector Keys》漏放 23 行（大立光 Buy→Sell 降级出现 3 次、信骅 / 矽力 / 家登……），`sector keys` / `strategy` 两类就是为这几篇补的。
 `positioning` 收窄为 `fund positioning` / `hedge fund positioning`：裸词会误伤 UBS《APAC Tech: Positioning for the AI and memory upcycle》这类主题报告（2026-10-08 实测），它的去留按"有没有统一研究主题"判断。2026-10-08 NVDA 又见三篇：J.P. Morgan《Humanoid Robot: Re-assessing sector positioning…》（板块重排 → ⚠️，只留 Orbbec）、巴克莱《Positioning for AI Disruption》、UBS《APAC Tech: Positioning for the AI and memory upcycle》（主题报告 → ✅）——裸词会把三篇一起丢。
 
 > ⚠️ **同一系列的多个版本只算一篇**（2026-10-08 实测）：UBS《Sector Keys September 2026》**v2 / v3 / v4** 分别在 09-22 / 09-23 / 09-28 入库，rationale 几乎相同（v3、v4 都是"Google TPU CoWoS 1.62→2.82 万片/月"），`by_name` 里的大立光降级重复三次。
@@ -150,7 +132,7 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 - *"Intel Foundry is seeing improving customer interest because TSMC leading-edge capacity is tight."*
 - *"Intel is a potential 3nm collaboration partner for UMC, but Bernstein considers a joint project unlikely because UMC lacks 7nm and 5nm capabilities."*
 
-每一条都是一条 **A → B 的因果边**，带方向（`mention_direction`：`beneficiary` / `negative` / `neutral` / `competitor`）。
+每一条都是一条 **A → B 的因果边**，带方向（`mention_direction`：`beneficiary` / `negative` / `neutral` / `competitor`）。⚠️ 方向值标的是本标的在报告主体故事里的角色，不一定是对本标的的影响（N-39③）：先读 `rationale` 判视角，两者不一致时仍按方向值归桶，但在读法里写明。
 这些边合起来就是"这批研报眼里，你的标的嵌在什么结构里"。
 
 > ⚠️ **`competitor` 是 2026-10-05 实测新增的方向值**（高盛 2Q 前瞻：台积电自有 CoWoS / COUPE 被当成 Amkor、GF 的竞争参照）。读作"**被当作竞争参照或替代威胁**"，模板里单列 🟠，不并进 🔴。
@@ -189,9 +171,9 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 > ✅ **顺带白拿别人的目标价** 是本 Skill 的一个实用副产品：查一只票，拿到整条链上多只票的当前目标价——
 > **但它们来自 mention 层，是那家机构的单点读数，不是那些票的共识**。引用时必须标明出处报告。
 
-**跨标的催化剂**：`detail.catalysts[]` 里 `security ∉ SELF` 的条目（subject 与 mention 两个桶都扫），**所在篇须过步骤 2 的闸**（🚫 篇只计入"同框 N 条"）。
+**跨标的催化剂**：`detail.catalysts[]` 里 `security ∉ SELF` 的条目（subject 与 mention 两个桶都扫），**所在篇须过步骤 2 的闸**（🚫 篇全部、⚠️ 篇未点名公司的，只计入"同框 N 条"）。
 **`mention_count = 0` 时它是唯一的产出来源**。
-⚠️ **detail 下每篇只返回前 2 条**（2026-10-05 实测；`detail_sections.catalysts` 是全量计数，TSM 26 篇可见 52 / 全量 181）——**跨标的催化剂是抽样，不是全量**，口径声明写「每篇可见 2 / 共 N」。原"4–7 条/标的"的产量记载已不适用。
+⚠️ **detail 下每篇只返回前 2 条**（2026-10-05 实测；`detail_sections.catalysts` 是全量计数，TSM 26 篇可见 52 / 全量 181）——**跨标的催化剂是抽样，不是全量**，口径声明写「每篇可见 2 / 共 N」。
 
 > ⛔ **`security` 字段需要清洗，它不保证是 ticker**（2026-07-29 实测新增，2026-10-05 补充新形态）：
 > - **可能是板块名**：实测 `"AI SEMICONDUCTOR SUPPLY CHAIN"`（Nomura，查 2330.TW）、`"Korea/Taiwan AI and momentum exposures"`——不是代码，别去查行情
@@ -201,7 +183,7 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 > - 清洗规则（按序）：① 缺失 → 「未指明标的」桶　② 含 `,` → 拆分成多条　③ 含空格或 `/` → 板块名，单列　④ 不匹配 `^[A-Z0-9]{1,6}(\.[A-Z]{1,3})?$` → 视为公司名，用同篇 `by_name` / `affected_names` 的 name→ticker 回填，回填不到标「代码待查」　⑤ 港股代码补零到 4 位；同类股（`GOOG` / `GOOGL`）合并
 
 时间归一直接复用 [r3 的完整归一表](./r3_catalyst-timeline.md)（N-41：`sort` 形态 + 按 `type` 语义降级）——**`time_std.type` 的归一以 r3 为准**（2026-10-05 实测出现 r3 表外的新 `type` 值，由 r3 统一补）。
-归一后按 r3 步骤 8 分「**未来 / 已过期**」两桶：**已过期的不进③主列表**，只在口径声明里记条数（实测 TSM 可见约 41 条，约 30 条已过期）。
+归一后按 r3 步骤 2 归一规则第 8 条的已过期判法（本 Skill 没有 horizon，不分远期）分「**未来 / 已过期**」两桶：**已过期的不进③主列表**，只在口径声明里记条数（实测 TSM 可见约 41 条，约 30 条已过期）。
 
 ### 步骤 5 · 降级分支（`mention_report_returned_count == 0`）
 
@@ -209,7 +191,7 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 
 - 关系边 **0 条**、同链修正 **0 条** —— 照实写"本次无 mention 报告，拿不到关系边"
 - 唯一产出是 subject 报告里的跨标的催化剂（2330.TW 实测 4 条：MSI/华硕 RTX Spark 上市、ASML EUV 分配、两条 AI 半导体板块级）
-- **必须解释原因**：不是"这只票没有产业链"，是**它的专题报告太多，把 10 篇名额占满了**（前提 2）
+- **必须解释原因**：已翻到尽头，近 30 天没有别的报告顺带提到它；双重上市的先排除查错代码（下一条）。不要写成"这只票没有产业链"
 - **双重上市标的先换代码再降级**：查的是本地代码（如 `2330.TW`）时，改用 ADR / 美股代码（如 `TSM`）重跑一次——实测后者 mention 26 篇（参数表）
 
 ---
@@ -247,7 +229,7 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 · 板块级：AI 半导体供应链｜供给与定价｜零部件与材料短缺支撑供应商定价〔Nomura〕
   ⚠️ security 字段是板块名不是代码
 · 未指明标的：<event>〔机构〕（security 缺失）
-另有同框 N 条（🚫 篇）、待锚定 N 条（sort = 9999）
+另有同框 N 条（🚫 篇全部 + ⚠️ 篇未点名公司的）、待锚定 N 条（sort = 9999）
 
 【本标的单家读数】（有 mention_rating / matched_asset_target_price 或 SELF 错位漏入时才写）
   〔机构 report_date〕<评级> <目标价>   ⚠️ 行业报告口径，非专题、非共识，不进任何评级统计
@@ -278,27 +260,27 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 
 **2. 汇编闸不可省。** 不过闸的输出里可能 80%+ 是无关名字（实测 NVDA 30/36）。
 
-**3. mention 数据绝不标成评级共识。** 这是 N-39 的红线，本 Skill 是消费 mention 数据的唯一场景，更要守住。
+**3. mention 数据绝不标成评级共识。** 这是 N-39 的红线，本 Skill 的产出几乎全部来自 mention 层，更要守住。
 唯一的例外出口是【本标的单家读数】：`mention_rating` / `matched_asset_target_price` 存在时，可写成"〔机构〕在行业报告里给 Overweight / TP $650"，**必须标行业报告口径、非共识，且不进任何评级统计**。
 
 **4. rationale 要读全句。** 实测存在"A 是 B 的潜在伙伴，**但分析师认为不太可能**"这种自带否定的边。
 
-**5. 产出为零时照实说，并解释原因。** `mention=0` 是结构性的（专题挤满名额），不是"这票没有产业链"。
+**5. 产出为零时照实说，并解释原因。** `mention=0` 只说明近 30 天窗口内没有报告提到它，或双重上市查错了代码（步骤 5），不等于"这票没有产业链"。
 
 ## 额度
 
-**每页 1 额度，最多 5 额度**（停翻条件见步骤 1：到尽头 / mention 最旧一篇早于 30 天前 / 满 5 页，先到者为准；实测 TSM 翻 3 页到尽头 = 3 额度）。首页不能复用 r1/r2/r3 的返回（参数不同，见步骤 1）。
+**每页 1 额度，最多 5 额度**（停翻条件见步骤 1：到尽头 / 本页最旧一张卡（不分层）早于 30 天前 / 满 5 页，先到者为准；实测 TSM 翻 3 页到尽头 = 3 额度）。首页不能复用 r1/r2/r3 的返回（参数不同，见步骤 1）。
 
 ## 已知边界
 
 | 边界 | 性质 | 处置 |
 |---|---|---|
-| ~~`detail.affected_names` 计数有、内容永远没有~~ ✅ **已修（2026-08-12，N-65 销案）** | 上游已补 | 现返回 `{items:[{name, ticker, direction, rating, context_snippet}], total, truncated}`（实测 BofA 一篇 `total:17, truncated:true`——截断如实标注）。⚠️ **2026-10-05 实测：detail 下每篇 `items` 恒截到 5 条**（TSM 26 篇全量 515 / 可见 121），`limit` 不影响。它是**报告主题名单**（与 `by_name` 同性质，**须过步骤 2 的闸**——实测综合周报的 `affected_names` 里是 NetEase / Tencent），**不是本标的的关系边**——关系边仍以 `mention_context` 为唯一来源；`affected_names` 只用于给 `by_name` 补 `direction` 与 `context_snippet`，以及步骤 4 的公司名→代码回填 |
-| **枢纽票首页没产出** | 结构性（N-66，🔄 可绕过）| 前提 2。① 双重上市的先换 ADR / 美股代码（实测 `2330.TW` mention 0 → `TSM` mention 26）；② 跑之前先看 `mention_report_returned_count` 与 `has_more`，为 0 **先翻页**（`meta.pagination["fundamentals.research_reports"].next_cursor`，每页 1 额度，最多 5 页）；翻到尽头仍为 0 才走降级分支 |
+| `detail.affected_names` 只是名单，且只给前 5 条 | 接口行为（N-141） | 返回 `{items:[{name, ticker, direction, rating, context_snippet}], total, truncated}`（实测 BofA 一篇 `total:17, truncated:true`——截断如实标注）。⚠️ **2026-10-05 实测：detail 下每篇 `items` 恒截到 5 条**（TSM 26 篇全量 515 / 可见 121），`limit` 不影响。它是**报告主题名单**（与 `by_name` 同性质，**须过步骤 2 的闸**——实测综合周报的 `affected_names` 里是 NetEase / Tencent），**不是本标的的关系边**——关系边仍以 `mention_context` 为唯一来源；`affected_names` 只用于给 `by_name` 补 `direction` 与 `context_snippet`，以及步骤 4 的公司名→代码回填 |
+| **首页 mention 为 0** | 分页 + 按代码分桶（N-66、N-143）| 前提 2。① 双重上市的先换 ADR / 美股代码（实测 `2330.TW` mention 0 → `TSM` mention 26）；② 跑之前先看 `mention_report_returned_count` 与 `has_more`，为 0 **先翻页**（`meta.pagination["fundamentals.research_reports"].next_cursor`，每页 1 额度，最多 5 页）；翻到尽头仍为 0 才走降级分支 |
 | 本标的自己混进"链上邻居" | 数据特性（2026-10-05 实测）| 步骤 1.5 的 SELF 集；`by_name` 与 `catalysts` 一律按「∉ SELF」筛 |
 | 汇编报告制造同框噪音 | 数据特性（N-67）| 步骤 2 的闸（关键词 + 行业分布 + 人工判主题）；关键词表需持续补充；`report_type` 不作判据；闸同时作用于 `by_name` 与 `catalysts`；同系列多版本（v2 / v3 / v4）归并为最新一版 |
 | `old_target_price` 覆盖率仅 26% | 数据特性 | 真修正（old ≠ new）与当前价位分开写；多地上市合并 |
 | `catalysts[].security` 非规范 ticker | 数据特性 | 步骤 4 的五步清洗（缺失 / 逗号多值 / 板块名 / 公司名回填 / 代码格式归一）|
 | detail 下嵌套列表被截断 | 接口行为（2026-10-05 实测）| 每篇 `affected_names` 5 条、`catalysts` 2 条、`key_points` 3 条；`detail_sections` 是全量计数。按抽样口径表述 |
 | 跨标的以亚太股为主 | 数据特性 | 实测 47 个跨标的 ticker 里大半是 `.KS`/`.T`/`.TW`/`.NS`/`.JK`。**对只做美股的用户，多数不可直接交易**——但作为供应链信号仍有效，须标明市场 |
-| 产出量不可预测 | 结构性 | 实测关系边 0–4 条、真链修正 0–16 条；2026-10-08 AVGO 3 页未到尽头即得关系边 22 条（归并后）、真修正 3 条；同日 NVDA 5 页未到尽头得关系边 29 条、真修正 10 条（拍板后计入部分保留篇的例外为 14 条）；2026-10-09 NVDA 加 30d 窗 5 页（subject 2 / mention 48，mention 覆盖 09-24~10-07，未到尽头）得关系边 48 条、真修正 16 条（其中纬创、英业达、优必选、绿的谐波 4 条靠部分保留例外；16 条全落在 09-28~10-07）。**不承诺产量**，跑完才知道 |
+| 产出量不可预测 | 结构性 | 只取首页时（07-29）关系边 0–4 条、真链修正 0–16 条；翻页后：2026-10-08 AVGO 3 页未到尽头即得关系边 22 条（归并后）、真修正 3 条；同日 NVDA 5 页未到尽头得关系边 29 条、真修正 10 条（拍板后计入部分保留篇的例外为 14 条）；2026-10-09 NVDA 加 30d 窗 5 页（subject 2 / mention 48，mention 覆盖 09-24~10-07，未到尽头）得关系边 48 条、真修正 16 条（其中纬创、英业达、优必选、绿的谐波 4 条靠部分保留例外；16 条全落在 09-28~10-07）。**不承诺产量**，跑完才知道 |

@@ -40,6 +40,8 @@ batches: 1
 ## 板块汇总（Part 7）
 | 板块 | 强度 | 本窗口催化 | 持仓连带 | 反方信号 |
 
+## 综合判断（Part 4：信号质量排序 / 观察池标的 + 理由 / 关键多空分歧）
+
 ## 决策摘要（Part 6，含 Risk Budget；无持仓整段删掉）
 
 ## 外部对照（Step 6.6，可选；没跑就删掉这节；<5 帖写"外部池 N 帖，不作对照"）
@@ -120,10 +122,11 @@ created: YYYY-MM-DD
 ### KOL 隐性目标 [数据：roster 推文]
 | KOL | 日期 | 引用 | 隐含 PT |
 
-### 三档风险信号
+### 四档风险信号
 | 🟢 加仓 | （带依据的升级条件） |
 | 🟡 观察 | （当前价位条件） |
-| 🔴 TRIM | （关键 thesis 破裂 OR 跌穿关键 MA [数据]） |
+| 🟠 减仓 | （反方独立账号入场 / 跌穿关键 MA [数据]） |
+| 🔴 止损 | （核心 thesis 破裂 / 基本面恶化） |
 
 ### 下次财报：YYYY-MM-DD（EPS/营收预期 + 看点）
 
@@ -208,4 +211,4 @@ vault 路径（Obsidian）：`obsidian eval code="app.vault.adapter.basePath"`�
 import pathlib
 pathlib.Path(f"{VAULT}/Daily/{date}.md").write_text(content, encoding="utf-8")
 ```
-累积文件（Tickers/Sectors）追加新段可用 `cat >> file <<'EOF'`（注意 heredoc 用单引号防变量展开）。
+累积文件（Tickers/Sectors）先 Read 再用 Edit 插进对应小节；别用 `cat >>`——价格快照、KOL 观点、强度评级、thesis 都在文件中段，`>>` 会把新内容接到末尾的「后续追踪」下面。

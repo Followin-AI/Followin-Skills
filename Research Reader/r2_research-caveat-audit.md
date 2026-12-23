@@ -20,7 +20,7 @@ args: ticker(必填), focus(可选：报告标题关键词，只审匹配的那�
 
 | 参数 | 必填 | 默认 | 说明 |
 |------|------|------|------|
-| ticker | ✅ | — | 美股代码 |
+| ticker | ✅ | — | 美股代码；双重上市的（ADR / 本地股 / H+A 股）用本地代码跑，如 `2330.TW` 不用 `TSM`（N-143）|
 | focus | 否 | — | 报告标题关键词。**上游无按 event_id/标题取单份的入参**（红线 12），只能全量拉回来后客户端筛 |
 
 ## 一句话方法论
@@ -58,12 +58,12 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 > · 下限的由来：不传窗口时报告随库龄只增不减，不设下限额度会随库龄线性上涨
 > · 2026-10-15 实测 MU（不传窗口）：首页、第 2 页 20 张全是 mention（10-13→10-06），**第 3 页才出现 subject**（UBS 10-01 TP 1625、Bernstein 10-01 TP 1300、GS 09-30 TP 1250），第 4、5 页各 1 张（J.P. Morgan 09-28 TP 1540、UBS 09-23 TP 1625）——5 页 5 额度、subject 5 张。按旧口径首页有 mention 即停：1 额度、subject 0 张，**审计对象为空**
 
-> 🔴 **取数前先认块（N-86，2026-08-12 实测）**：解析层会静默扩展出额外候选 ticker，**每个候选都是一个平级结果块，顺序不保证主匹配在前**（实测 `ASML.AS` 的 `[0]` 是空块、数据在 `[1]`）。
+> 🔴 **取数前先认块（N-86，2026-08-12 实测）**：解析层会静默扩展出额外候选 ticker，**每个候选都是一个平级结果块，顺序不保证主匹配在前**（08-12 实测 `ASML.AS` 的 `[0]` 是空块，10-12 又变成 `[0]` 有数据，顺序不固定）。
 > ① ⛔ **禁止用 `research_reports[0]` 取数**　② 逐块比对 `query_ticker` == 本次标的，**只认相等的块**　③ ⛔ **禁止用 `meta.total` 判条数**（它数的是块）
 
-同 r1 步骤 1 的全部铁律：query 必带研报意图词（红线 12）／`time_range` 已于 2026-08-03 修复可传，`limit` 单页仍被 10 硬顶，但 **2026-08-12 起返回体带 `meta.pagination["fundamentals.research_reports"].next_cursor`，可翻页枚举完**（N-81 销案）——按上方翻页口径，subject 家数是 90 天内全量（满 10 页停时是下界），**mention 只审最新 10 张、标下界**（N-38 部分修复）／`default_fanout_fallback` 警告是假阴性别重试（N-21）／机构名先归一再按「机构+标题+日期」去重（N-38 + N-3）。
+同 r1 步骤 1 的规则：query 必带研报意图词（红线 12）／单页最多 10 张卡，用 `cursor` 翻页——按上方翻页口径，subject 家数是 90 天内全量（满 10 页停时是下界），**mention 只审最新 10 张、标下界**（N-38）／见到 `default_fanout_fallback` 先看返回里有没有 `research_reports`：有就照常用、不重试，没有就改 query 再查（N-21）／机构名先归一再按「机构+标题+日期」去重（N-38 + N-3）。
 
-> ⚠️ **快评 + 完整版合并要补一条（2026-10-05 实测）**：r1 的「同机构 + 同日 + 同 TP」判据**漏掉"快评后完整版当天上调 TP"**——实测 GS 2026-08-26《First Take: Solid quarter…》TP 285，同日完整版 TP 285→300，TP 不同所以不会被合并。追加：**同机构 + 同日 + 任一篇标题含 First Take / Quick Take → 计家数时合并，以非快评那篇为准**；逐篇地基里快评可保留，但须注"已被同日完整版取代，别引其 TP"。
+> ⚠️ **快评 + 完整版合并**：照 r1 步骤 1 清洗第 3 条——同机构 + 同日 + 同 TP 合并；同机构 + 同日、TP 不同时，取 `matched_asset_target_price.old` 等于另一篇 `new` 的那篇（实测 GS 2026-08-26：First Take TP 285，完整版 285→300，取完整版），分不出先后也只算 1 家。标题含 First Take / Quick Take 的是快评。逐篇地基里快评可保留，但须注"已被同日完整版取代，别引其 TP"。
 > 同批另见 N-3 复现：GS 两篇标题 / 日期 / TP 逐字相同、`event_id` 不同——服务端"按 event_id 去重"去不掉这种，客户端三元组去重照做。
 > 标题含 **(Erratum) / Correction** 的勘误版同理：原稿也在库里时合并、以勘误版为准（2026-10-08 实测 Nomura 10-05《…(Erratum)》，`key_caveat` 自述"replaces an earlier note"）。
 
@@ -78,7 +78,7 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 
 **⛔ 第一件事：把「报告没说」和「我们没抽到」分开。** 混淆这两者会把抽取窗口的限制说成报告的缺陷。
 
-**0 号分流：先给 `key_caveat` 定性**（2026-10-05 实测新增）——`key_caveat` 不一定是报告的 caveat，有两类要先剔出去：
+**0 号分流：先给 `key_caveat` 定性**（2026-10-05 实测新增）——`key_caveat` 不一定是报告的 caveat，有四类要先分流出去：
 
 | 形态 | 实测原文 | 处置 |
 |---|---|---|
@@ -87,8 +87,7 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 | **报告类型声明** | *"This is a cross-asset strategy study without company ratings, target prices…"*（Barclays 09-30）、*"The presentation is a multi-stock strategy review, not an explicit initiation or rating-change announcement."*（UBS 09-29）（2026-10-08 实测）| 不计分；①基准写"非个股研究，本标的只是论据之一" |
 | **字段缺失** | 整篇没有 `key_caveat`，`detail.caveats` 与 `detail_sections.caveats` 也都不存在（2026-10-08 实测 META 20 篇中 1 篇：JPM 07-02）| ①③没有信源 → 写"key_caveat 未返回"进④轴，**不写"未自陈"**；该篇最高 🟡 |
 
-> 2026-10-08 META 20 篇里 `key_caveat` 是流程备注的 **0 篇**；流程备注改出现在 `coverage_flag.missing` 尾部（*"The filename is rendered in English to comply with the English-only output requirement"*，2/20）——那本来就归④轴，不用另剔。
-> **但 0 号分流不能省**：2026-10-08 MSFT 20 篇里 `key_caveat` 又有 3 篇是流程备注（GS 09-20、UBS 10-01 的 filename 句 + DB 09-25 的新形态），出现与否随批次变。
+> 流程备注在 `key_caveat` 和 `coverage_flag.missing` 两处都会出现，出现与否随批次变（2026-10-08 META 20 篇里 `key_caveat` 0 篇、MSFT 20 篇里 3 篇；10-12 40 张卡里 6 张，N-144①），所以 0 号分流每次都要跑。出现在 `coverage_flag.missing` 里的本来就归④轴，不用另剔。
 > 📌 **抽取器指出报告没给某项实质内容的，不归书目缺失**（2026-10-09 实测新形态，拍板；见 [N-181②](../references/followin-mcp-caveats.md)）：如 `key_caveat` 说报告没给催化剂（实测原文：摩根士丹利 07-13《Weekly: NVDA road show feedback》*"The report does not identify a specific near-term catalyst for closing NVIDIA's valuation gap."*）——缺的是实质内容，不是前次 TP / 日期 / 评级。**不剔出，按②口径边界给 🟡**，转述时注明"抽取器所见、非报告自承"（不许写成报告自己承认的局限）。
 
 > 🔴 **mention 篇先认"这条 caveat 说的是谁"（2026-10-08 实测）**：mention 报告的 `key_caveat`、`rating_current`、`report_subject_target_price` 都属于**报告自己的主标的**，不是本标的——META 查询里 Nomura 的 Buy 是给 3406.TW 的、JPM 的 Overweight 是给 TSMC 的、GS 的 Buy 是给 SPCX 的；BofA 两份周报、Bernstein 数据中心报告的③b（指数回报、2030 年 IT-GW 两处对不上）都和 META 无关。本标的的东西只有 `mention_context`（一句话 + `mention_direction`）和 `matched_asset_target_price`（多数为 null，偶有值：Bernstein 10-01 给 META 800）。所以：
@@ -102,7 +101,7 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 | **① 基准是谁** | `key_caveat` + `thesis`（`detail.caveats[]` 见下方截顶说明）| 这个结论建立在什么之上？管理层口径 / 独立调研 / 建模估算 / 二手新闻 / 根本不是研究 |
 | **② 口径边界** | `key_caveat` + `consensus_diff` + **`detail.estimates.adjustments`**（倍数 / 假设变动）+ `detail.data_points[]` | 数字覆盖到哪、没覆盖到哪？"强"是强在哪个口径上？和谁比的？ |
 | **③ 自陈与自相矛盾** | `key_caveat` + `consensus_diff` 里的自我否定表述 + `detail.scenarios` 里抽取器的对不上标注（2026-10-08 实测 MS 09-16 熊市情景 *"labels valuation approximately 11x in the heading and approximately 12x in the narrative"*，只出现在这里）| 拆两项：**③a 报告自陈的局限**（报告自己写的）／**③b 报告内部数字对不上**（抽取器检出、未经人核——措辞写"抽取时发现报告内…"，**不许写"报告自己承认"**）|
-| **④ 抽取侧缺口** | `coverage_flag.completeness` + `coverage_flag.missing` + `content_truncated` + `detail_sections` 截顶比 + 0 号分流剔出的两类 | ⚠️ **这一轴是关于「我们看到了多少」，不是关于报告质量。单列，不进可信度打分。** |
+| **④ 抽取侧缺口** | `coverage_flag.completeness` + `coverage_flag.missing` + `content_truncated` + `detail_sections` 截顶比 + 0 号分流剔出的四类 | ⚠️ **这一轴是关于「我们看到了多少」，不是关于报告质量。单列，不进可信度打分。** |
 
 > 🔴 **`detail` 数组固定截顶（2026-10-05 实测）**：`detail.caveats` **只返回 1 条，且与 `key_caveat` 逐字相同**（实测 20/20）；真实条数在 `detail_sections.caveats`（实测 2–4；2026-10-08 META 3–8，20 篇里 19 篇仍是 1 条 = `key_caveat`）。`risks` / `key_points` / `data_points` / `catalysts` / `chart_takeaways` 同样截顶（2 / 3 / 3 / 2 / 2，对 `detail_sections` 的 5–8 / 8 / 12–15 / 5–6 / 3–7）。**改 `limit`、query 加 caveats/risks 字样都取不全**。因此：
 > ① ①③轴实际只有 `key_caveat` 一条信源；
@@ -118,7 +117,7 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 > Morgan Stanley 的"尚未成为正式指引"**被误判成 🔴**。
 > 关键词只能用作**召回提示**（哪些篇值得细看），**分档必须靠语义**。下面的样本库是校准用的，不是匹配表。
 
-### 校准样本库（全部为 2026-07-29 实测原文，逐条给出正确分档与读法）
+### 校准样本库（实测原文，未另注日期的为 2026-07-29；①② 直接给分档，③ 按下方「可信度分档规则」判）
 
 **① 基准是谁**
 
@@ -170,7 +169,7 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 
 对步骤 3 抓出的**绝对表述**与**代理指标推断**，用 `WebSearch` 找独立信源对照。
 
-> 这是研报库周报的固定动作（§7.14），**不是本 Skill 的必跑步骤**——单标的即时查询时通常跳过，做深度审计或要对外引用时才跑。
+> 这是研报库周报的固定动作，**不是本 Skill 的必跑步骤**——单标的即时查询时通常跳过，做深度审计或要对外引用时才跑。
 > ⚠️ 找不到反证 ≠ 结论成立。写"未找到独立信源"，不要写"已核实"。
 
 ---
@@ -179,7 +178,7 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 
 ```
 🔍 <TICKER> 研报口径审计 · <日期>
-可见 N 篇（去重后 M 家）｜报告日期 subject <最早>~<最新> ／ mention <最早>~<最新>｜time_scope=<值>｜额度 <实际次数>｜<已翻至尽头 ／ 翻到 90 天下限 <日期> ／ 已满 10 页、只覆盖到 <日期>>（共 K 页，逐张按 match_type 分层：subject n / mention m）｜mention 审 10 / 共 m 张，has_more=<true/false>（mention 侧为下界）
+可见 N 篇（去重后 M 家）｜报告日期 subject <最早>~<最新> ／ mention <最早>~<最新>｜time_scope=<值>｜额度 <实际次数>｜<已翻至尽头 ／ 翻到 90 天下限 <日期> ／ 已满 10 页、只覆盖到 <日期> ／ 复用 r1 返回、只覆盖到 <日期>>（共 K 页，逐张按 match_type 分层：subject n / mention m）｜mention 审 10 / 共 m 张，has_more=<true/false>（mention 侧为下界）
 <最新 subject 距今 >21 天时加一行：⚠️ 本批地基审计的是 <日期> 前的报告>
 
 【🔎 领读】（先写这段）
@@ -205,7 +204,7 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 · **地基强弱和结论激进程度对得上吗？**
   ⚠️ 最该警惕的形态是 **目标价越高、地基越薄**。给最高价的那家如果同时是"方法论不在本报告"
   或"信息源是管理层"，这个组合本身就是最强的降权信号——比任何单条 caveat 都硬。
-  📌 TP 取 `matched_asset_target_price.new`（旧字段 `target_price` 已拆分，N-79）。**同机构多篇只取最新一篇**（同 r1 步骤 4）。
+  📌 TP 取 `matched_asset_target_price.new`（旧字段 `target_price` 已拆分，N-79）。**同机构多篇只取最新一篇**（同 r1 步骤 1 清洗第 3、4 条）。
   📌 **TP 的目标年份 / EPS 基年不同就不能直接比高低**（2026-10-08 实测 META：JPM 07-12 $725 = Dec-2026 目标、21x 2027E；
      JPM 09-24 $920 = Dec-2027 目标、26x 2028E；DB / Jefferies 是 23x FY27）——比激进程度看「倍数 × 哪一年 EPS」，
      从 `detail.data_points` / `estimates.adjustments` / `scenarios` 里取，取不到就写"目标期限未抽到"。
@@ -230,7 +229,7 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 · key_caveat 被流程备注占位 N 篇 ／ 书目缺失类 N 篇 ／ 类型声明 N 篇 ／ 字段缺失 N 篇（0 号分流剔出，不计分）
 · mention 篇 caveat 指向报告主标的 N 篇（不进本标的打分）；与本标的同一模型、部分涉及 N 篇（不计分，逐条列）；consensus_diff 未返回 N 篇
 · 库里缺的中间报告：<机构 old TP 对不上上一篇可见 new 的，逐条列>
-· 覆盖面：subject <全量 ／ 90 天内全量 ／ <日期> 之后全量（满 10 页）>（K 页）；mention 审 10 / 共 m 张，has_more=<true/false>；榜单口径覆盖数需 r0（本轮未取）
+· 覆盖面：subject <全量 ／ 90 天内全量 ／ <日期> 之后全量（满 10 页或复用 r1）>（K 页）；mention 审 10 / 共 m 张，has_more=<true/false>；榜单口径覆盖数需 r0（本轮未取）
 ```
 
 **可信度分档规则**（三档，🟢 分两级；只看①②③，**不看④**）：
@@ -269,7 +268,7 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 |---|---|---|
 | **四轴分类无法规则化** | **2026-07-29 实测：正则版 7 篇错 4 篇** | 必须由模型读原文语义判断，关键词只作召回提示。上面的校准样本库是唯一可靠的锚 |
 | `coverage_flag.missing` 的作用域不明 | **待向 Dev 确认**：文案写的是 *"The report does not disclose…"*（指报告），但同一条记录 `content_truncated` 为 True（说明只抽了一部分）。**究竟是"报告没披露"还是"抽取到的部分没披露"，从数据本身判不出来** | 在澄清前，一律按"抽取侧缺口"处理（④轴），**不计入报告可信度打分**。这是保守侧错——宁可少扣分，不可把抽取限制栽给报告 |
-| `completeness` 取值域未穷举 | 实测 20 篇（NVDA 10 + INTC 10）只见 `high`(8+) / `medium`(2+)；2026-10-05 复测 NVDA 首页 high 9 / medium 1；2026-10-08 META 20 篇 high 16 / medium 4，仍无 `low` | `low` 是否存在待观察；出现时按 🔴 提示人核 |
+| `completeness` 取值域未穷举 | 实测 20 篇（NVDA 10 + INTC 10）只见 `high`(8+) / `medium`(2+)；2026-10-05 复测 NVDA 首页 high 9 / medium 1；2026-10-08 META 20 篇 high 16 / medium 4，仍无 `low` | `low` 是否存在待观察；出现时在④轴单独标出并提示人核，不影响可信度档位 |
 | `content_truncated` 实测**累计 49/49 全为 True** | 数据特性（2026-10-05、2026-10-08 复测仍成立）| 恒为真 ⇒ **零判别力**，只能单列进④轴。若拿它扣分，每份报告都会被判不完整 |
 | `detail` 数组固定截顶 | **2026-10-05 实测**：caveats 恒 1 条（= `key_caveat`）、risks 2、key_points 3、data_points 3；改 `limit` / query 无效 | 见步骤 2 截顶说明；①③轴只有一条信源，"未自陈"写成"仅见 1/N 条"，🟢 只能给到「🟢（可见范围内）」 |
 | `key_caveat` 被流程备注 / 书目缺失占位 | **2026-10-05 实测**：30d 窗口 10 篇里 6 篇是流程备注 | 步骤 2 的 0 号分流先剔出，归④轴 |
@@ -277,4 +276,4 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 | mention 篇字段的归属 | **2026-10-08 实测**：`key_caveat` / `rating_current` / `report_subject_target_price` 属报告主标的（META 14 篇 mention 里多数如此）| 见步骤 2 mention 规则：只审 `mention_context`，不涉及本标的的 caveat 不计分 |
 | 内部校验器抓不到报告自身的推断错误 | 已知（外部核验首轮 3/6 命中全属此类）| 靠步骤 3 三类规则 + 步骤 4 外部核验，**不承诺自动化能兜住** |
 | 单页只有 10 篇，且不一定给满 | 上游单页硬顶（N-38）| **按日期翻到 90 天下限、尽头或 10 页，逐张按 `match_type` 分层；mention 只审最新 10 张**（N-81 + 2026-10-15 翻页口径，N-142）。mention 侧结论标下界。实测 F 首页只返回 3 篇且全是 mention |
-| `subject_reports=0` 时仍可审 | 实测 F 全 mention | mention 报告同样带 `key_caveat` / `coverage_flag` / `consensus_diff`，**照样可审**——F 的两条 🔴 基准问题就出自 mention 报告。但先判 caveat 说的是不是本标的（见上一行）|
+| `subject_reports=0` 时仍可审 | 实测 F 全 mention | mention 报告同样带 `key_caveat` / `coverage_flag` / `consensus_diff`，**照样可审**——F 的两条 🔴 基准问题就出自 mention 报告。但先判 caveat 说的是不是本标的（见上方「mention 篇字段的归属」一行）|

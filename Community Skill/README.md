@@ -73,7 +73,7 @@ cp "Community Skill"/*.md ~/.claude/commands/
 
 ### MCP 接入
 
-六个模块合计只依赖 Followin MCP 的 3 个工具——`metrics` / `news` / `signal`（不需要 `twitter`）。注册账户、获取 API Key、各 AI 客户端（Claude Desktop / Cursor / Claude Code / Windsurf）的具体配置步骤，统一见仓库根目录 [`README.zh-CN.md`](../README.zh-CN.md) §"接入"。
+六个模块合计只依赖 Followin MCP 的 3 个工具——`metrics` / `news` / `signal`（c4 仅在清单帖正文被截断时按需用一次 `twitter`，走单独的推特额度）。注册账户、获取 API Key、各 AI 客户端（Claude Desktop / Cursor / Claude Code / Windsurf）的具体配置步骤，统一见仓库根目录 [`README.zh-CN.md`](../README.zh-CN.md) §"接入"。
 
 ---
 
