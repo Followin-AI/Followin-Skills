@@ -5,6 +5,11 @@ All notable changes to Followin Skills are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Entries are dated; the 1.x version numbers below the fold belonged to the retired npm package.
 
+## 2026-12-25 — r3：「自某日起」的催化剂不再误判成已过期
+
+- 新增规则 1d：`time` 原文写 "since X" / "X onward"、没有结束日的，起点已到就标「已在进行」，不进已过期（摩根大通 12-18 MU 回购 "since 12/9"，接口给的是普通日级日期 `2026-12-09`）。"from X" / "starting X" 和普通的过去日期照旧。
+- r4 的已过期判法沿用 r3，随之生效。
+
 ## 2026-12-23 — r3 翻页实跑后修正
 
 实跑 MU / ORCL / AMD：翻页机制正确（MU、ORCL 首页即停；AMD 翻满 4 页停，40 张无重复、日期连续倒序），改掉实跑暴露的三处：
