@@ -132,6 +132,10 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 
    1c. **事件锚定型相对时间**（`event_relative` / `relative_event`，2026-10-05 实测）：`anchor` 形如 `YYYY-MM-DD <事件名>`（实测 Citi / GS 08-26 NVDA "on the conference call" → anchor `"2026-08-26 conference call"`）时，事件日**就是** anchor 里的日期——按日级处理，**可以进已过期**（那次电话会确实已经开过了）。anchor 不含日期的，才按 1b 处理。
    ⚠️ 1b 的"不进已过期"只防"报告日被误当事件日"；把 1c 这类也拦下来，会让已发生的电话会以"模糊"身份挂在前瞻时间线里。
+   1d. **自某日起、没有结束日的**（看 `time` 原文，不看 `type`）：`time` 写 "since X" 或 "X onward(s)"，且 `time` / `event` 都没写结束日、也没说已经做完 → X 是起点，不是事件日。
+   实测：摩根大通 12-18 MU 回购 "since 12/9" → `sort="2026-12-09"`、`type="date"`，照日级处理会当成已过期，其实回购还在执行；美银 12-14 NVDA "December 2026 onward" → `type="month"`，到 1 月也会被判成已过期。
+   处置：起点不晚于今天 → 精度标"**模糊**"，写"**已在进行**"（同 `ongoing`），不进日级、不判已过期；起点还没到 → 按原精度放，标"**起始于**"。`quarter_onward` 不走这条，按规则 6 的表处理。写了结束日的（"since X through Y"）按区间处理。
+   ⛔ 只认 since / onward。"from X" / "starting X" / "beginning X" 多半说的是某件事在 X 开始（花旗 12-02 "from 1Q27" 是首批出货时间），那个起点就是要等的节点，照旧按 X 判；普通的过去日期（"December 10"）也照旧进已过期。
 2. 剥前缀 `CY`；剥尾部 `+`（标"起始于"）；剥尾部语义后缀（`-upcoming-earnings-call` 等，正则 `-[a-z-]{4,}$`）
 3. ISO datetime → 截到 `YYYY-MM-DD`，原时刻可留作展示（实测 4 条都是财报电话会的准确开始时间，是**本数据里最精确的一类**）
 4. 统一写法：`2026H2` → `2026-H2`；`2027-FY` → `2027`（标财年）；`2026-FY27-Q2` → `FY27-Q2`（财季）；`A/B` 或 `A to B` 区间拆成起止
@@ -167,7 +171,7 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
    | `earnings_event` / `conditional` | 同 `9999` 处理（规则 1）| 2026-10-05 实测 JPM "at 4Q26 results" → `sort="9999"`、anchor `"2026-Q4 results"`；Bernstein "in case GW growth in Europe inflects" → `sort="9999"`。`earnings_event` 走规则 1 的财报例外 |
    > ⚠️ 这张表必须全跑，不能只防 `type=year`：`quarter` / `fiscal_year` / `deadline` / `date_range` / `range` / `relative*` 都实测出过假日级。遇到表外的 type 先查自检②。
 7. 排序：同精度按日期，跨精度**粗的排在该区间末尾**（`2026-07` 排在 `2026-07-31` 位置）；区间按终点排；"模糊"不上时间轴，单列在本桶末尾，按 `time` 原文展示
-8. 与 `horizon` 比：超出的进"远期"折叠区；早于今天的进"已过期"区（**不丢弃**——过期催化剂说明报告在等的事已经发生了，值得回看兑现没有）。**所有粗于日级的精度（月 / 季 / 财季 / 半年 / 年 / 区间）一律当区间判**：终点早于今天 → 已过期；起点晚于 horizon 末 → 远期；**部分落在窗口内的，按区间中点判**——中点在窗口内算窗口内，否则进远期（例：horizon 末 2027-04-03 时，`2027` 年中点 2027-07-01 → 远期；`2027-Q2` 中点 05-15 → 远期；`2026-08-07 ~ 2027-08-07` 中点 2027-02-06 → 窗口内）。用中点而不看"有没有重叠"，是因为后者会把整年级的远期押注挤进近期时间线
+8. 与 `horizon` 比：超出的进"远期"折叠区；早于今天的进"已过期"区（1d 与降级表里写明"不判已过期"的除外；**不丢弃**——过期催化剂说明报告在等的事已经发生了，值得回看兑现没有）。**所有粗于日级的精度（月 / 季 / 财季 / 半年 / 年 / 区间）一律当区间判**：终点早于今天 → 已过期；起点晚于 horizon 末 → 远期；**部分落在窗口内的，按区间中点判**——中点在窗口内算窗口内，否则进远期（例：horizon 末 2027-04-03 时，`2027` 年中点 2027-07-01 → 远期；`2027-Q2` 中点 05-15 → 远期；`2026-08-07 ~ 2027-08-07` 中点 2027-02-06 → 窗口内）。用中点而不看"有没有重叠"，是因为后者会把整年级的远期押注挤进近期时间线
 
 **自检三计数**（归一后、出图前）：
 ① **待锚定率**：`待锚定 / 总数`。实测三标的合计 ≈3%，2026-10-05 MU 5% / AVGO 10%。
@@ -251,6 +255,7 @@ metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", ass
 │  · 2026-09-24 起约 3 个月｜战术窗口｜…〔Bernstein，time="within the next 3 months"〕
 └ 模糊（不上时间轴，照抄 time 原文）
    · "in coming quarters"｜盈利兑现｜…〔GS〕
+   · "since 12/9"（已在进行）｜资本回报｜…〔JPM〕
 
 【⏩ 远期】（超出 horizon，折叠）
 · 2028    ｜…〔…〕
