@@ -9,6 +9,7 @@ Entries are dated; the 1.x version numbers below the fold belonged to the retire
 
 - 新增规则 1d：`time` 原文写 "since X" / "X onward"、没有结束日的，起点已到就标「已在进行」，不进已过期（摩根大通 12-18 MU 回购 "since 12/9"，接口给的是普通日级日期 `2026-12-09`）。"from X" / "starting X" 和普通的过去日期照旧。
 - r4 的已过期判法沿用 r3，随之生效。
+- c3「接下來看什麼」同步：这类催化剂和 `type:"ongoing"` 的不再当成已发生，写「自 X 起持續進行」；原文没给起点的只写「持續進行中」。
 
 ## 2026-12-23 — r3 翻页实跑后修正
 
