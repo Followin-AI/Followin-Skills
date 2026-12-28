@@ -5,6 +5,10 @@ All notable changes to Followin Skills are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Entries are dated; the 1.x version numbers below the fold belonged to the retired npm package.
 
+## 2026-12-28 — c3：月份和区间按结束日判是否已发生
+
+- 「接下來看什麼」原来拿 `sort` 和 `date_to` 比，而月份和区间的 `sort` 是月初或起点，还没结束就被当成已发生（128 条里 15 条，如 "December"、铠侠回购 12-21 到 3-31）。改为看结束日，与 r3 一致。单日日期照旧。
+
 ## 2026-12-25 — r3：「自某日起」的催化剂不再误判成已过期
 
 - 新增规则 1d：`time` 原文写 "since X" / "X onward"、没有结束日的，起点已到就标「已在进行」，不进已过期（摩根大通 12-18 MU 回购 "since 12/9"，接口给的是普通日级日期 `2026-12-09`）。"from X" / "starting X" 和普通的过去日期照旧。
