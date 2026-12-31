@@ -44,8 +44,8 @@ weekly_net_followers: N           # = 快照文件最后两条之差
 # WoW（三值并列，硬规则）
 self_WoW: "上周报告值 X（截断·N条）→ 本次重扫同窗 Y（完整·M条）→ 本周 Z"
 competitor_median_WoW: { 账号A: {prev: N, this: N, delta_pct: ±N, posts_delta_pct: ±N}, ... }
-industry_verdict: 普跌 / 普涨 / 分化
-position: 逆势上涨 / 跟随大盘 / 单方面跌
+industry_verdict: 普跌 / 普涨 / 分化 / 样本不足
+position: 逆势上涨 / 跟随大盘 / 单方面跌   # 自家中位涨 ≥10% 而行业没普涨 = 逆势上涨；跌 ≥10% 而行业没普跌 = 单方面跌；其余 = 跟随大盘
 wow_data_gaps: "缺失或截断说明"
 
 skill_landing_count: N            # 本期产出的改动条数
@@ -101,7 +101,7 @@ vs 自己的历史 baseline：… ｜ vs 同梯队：… → 一句话结论
 ① 上期起止日期已写
 ② WoW 三值并列（上周报告值 / 本次重扫 / 本周）
 ③ Step 0 有 Δ% 列 + 三类判定（禁止只列绝对值）
-④ 北极星表在首屏
+④ 整体定调里先放一行北极星达成情况，完整表在 Step 1
 ⑤ 算法 5-KPI 齐，含 BM/L
 ⑥ 类型状态跨周表（上周 → 本周）
 ⑦ 落地清单 ≥3 条且每条有验证日期

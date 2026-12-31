@@ -2,7 +2,7 @@
 
 > 📌 **以本目录为准**。它最初从 [`Apatheticco/twitter-ops-template`](https://github.com/Apatheticco/twitter-ops-template) 同步而来，那边停在 2026-10-09，之后的更新（包括推特接口的新写法）都只在这里。
 
-**一套跑在 Claude Code 上的 Twitter 日运营工作流**——把「扫热点 → 选题 → 写稿 → 互动 → 复盘」这条链路拆成 7 个可组合的 Skill（外加一个可选的台账 Skill），用真实市场数据驱动，每一步都可以人工接管。
+**一套跑在 Claude Code 上的 Twitter 日运营工作流**——把「扫热点 → 选题 → 写稿 → 互动 → 复盘」这条链路拆成 6 个可组合的 Skill，用真实市场数据驱动，每一步都可以人工接管。
 
 面向**加密 / 宏观 / 美股方向的内容账号**。
 
@@ -41,24 +41,48 @@ claude mcp add followin https://mcp.followin.io/v2/mcp --scope user --transport 
 
 ```bash
 # ⚠️ 先看看会不会覆盖你已有的 skill
-ls ~/.claude/skills/ 2>/dev/null | grep -E "trend-scout|topic-engine|tweet-composer|performance-review|competitor-watch|engagement|twitter-ops|ledger"
+ls ~/.claude/skills/ 2>/dev/null | grep -E "trend-scout|topic-engine|tweet-composer|performance-review|engagement|twitter-ops"
 
 # 没有输出 → 安全，直接拷
 cp -rn "Twitter Workflow/skills/"* ~/.claude/skills/
 
-# 有输出 → 说明同名 skill 已存在。先备份再拷：
-# cp -r ~/.claude/skills ~/.claude/skills.bak && cp -r "Twitter Workflow/skills/"* ~/.claude/skills/
+# 有输出 → 说明同名 skill 已存在，按下面「升级」走
 ```
 
-> ⚠️ **`-n` 不能省。** 本模板的 skill 名是通用词（trend-scout / topic-engine 等），
+**升级**：规则文件要换新的，你自己填过、攒过的文件要留着。先备份再拷，然后把这些文件从备份里拷回来：
+
+```bash
+(
+S=~/.claude/skills; B=~/.claude/skills.bak-$(date +%Y%m%d-%H%M%S)
+cp -r "$S" "$B" && cp -r "Twitter Workflow/skills/"* "$S"/ || exit 1
+for f in twitter-ops/config.md twitter-ops/references/voice-guide.md twitter-ops/references/operations-plan.md \
+         twitter-ops/references/content-calendar.md engagement/references/kol-targets.md \
+         performance-review/references/competitor-list.md performance-review/references/audience-profile.md \
+         performance-review/references/vault.md performance-review/references/patterns.md; do
+  if [ -f "$B/$f" ]; then cp "$B/$f" "$S/$f"; fi
+done
+# 2026-12-30 以前装的：对标名单在旧的 competitor-watch 里，新位置还没有才搬
+old="$B/competitor-watch/references/competitor-list.md"; new=performance-review/references/competitor-list.md
+if [ -f "$old" ] && [ ! -f "$B/$new" ]; then cp "$old" "$S/$new"; fi
+echo "备份在 $B"
+)
+```
+
+拷完用 `diff -r` 比一下备份和新版。`config.md` 新增的项补上；`trend-scout/references/source-list.md` 和 `topic-engine/references/angle-templates.md` 里规则和你填的账号混在一起，周复盘时你确认过的规则改动也散在各个 SKILL.md 里，这几处不会自动保留，要自己挑回来。
+
+> ⚠️ **第一次安装那条的 `-n` 不能省。** 本模板的 skill 名是通用词（trend-scout / topic-engine 等），
 > 很容易和你已有的撞名。不带 `-n` 的 `cp -r` 会**静默覆盖**，你已经调好的配置就没了。
+>
+> 配置文件 `config.md` 在 `twitter-ops/` 里，跟着一起装好，填的是装好后的那份：`~/.claude/skills/twitter-ops/config.md`。
+> 2026-12-30 以前装过的，旧 `config.md` 在本目录根下，升级时把它拷进 `twitter-ops/`；
+> 旧的 `competitor-watch` 已并入 `performance-review`：把填好的 `competitor-list.md` 拷到 `performance-review/references/`，再删掉 `~/.claude/skills/competitor-watch/`，不删会抢触发词。旧的 `ledger` 也一起删。
 
 ## 初始化（必做）
 
 装完直接说「跑一轮」，**它会先拦住你**——检测到配置还是模板时，调度器不会往下跑，
 而是告诉你缺哪几项、怎么填。所以你不用先背下面这张表，装完直接跑，它会引导。
 
-**最少要填的是 [`config.md`](./config.md) 里标 🔴 的三项**（你的账号 + 两个目录路径），
+**最少要填的是 [`twitter-ops/config.md`](./skills/twitter-ops/config.md) 里标 🔴 的三项**（你的账号 + 两个目录路径），
 其中两个已给默认值，实际只需填账号一项。填完就能跑「只扫热点」验证 MCP 通不通。
 
 > ⚠️ **一项都不填是跑不动的。** 各 Skill 有自查规则，缺关键配置时会主动拦下并拒绝下传，
@@ -79,7 +103,7 @@ cp -rn "Twitter Workflow/skills/"* ~/.claude/skills/
 | 文件 | 怎么生成 |
 |---|---|
 | `performance-review/references/audience-profile.md` | 说「帮我分析账号数据」，或提供 Twitter Analytics 导出的 CSV |
-| `competitor-watch/references/competitor-list.md` | 说「帮我找对标账号」，或自己按文件里的准入标准填 |
+| `performance-review/references/competitor-list.md` | 说「帮我找对标账号」，或自己按文件里的准入标准填 |
 
 > 💡 `performance-review/references/` 下的 `vault.md`、`patterns.md` 是**产物文件**，随着你每周复盘自己长出来，初始为空是正常的。
 
@@ -112,8 +136,8 @@ cp -rn "Twitter Workflow/skills/"* ~/.claude/skills/
 两种模式**随时可切**：自动模式跑着的时候你发任何一句话，它就在当前节点停下来变成手动。
 
 ```
-扫热点 → ①选题 → ②定角度 → 拉最新价格 → 写稿 → ③审稿 → 终稿
-         ⏸        ⏸                              ⏸
+扫热点 → 选题排序 → ①选题、定角度 → 拉最新价格 → 写稿 → ②审稿 → 终稿
+                     ⏸                                ⏸
 ```
 
 ### 单独用某一块
@@ -132,7 +156,7 @@ cp -rn "Twitter Workflow/skills/"* ~/.claude/skills/
 
 ---
 
-## 7 个 Skill + 1 个可选台账
+## 6 个 Skill
 
 ### 调度
 
@@ -158,18 +182,7 @@ cp -rn "Twitter Workflow/skills/"* ~/.claude/skills/
 
 | Skill | 作用 | 触发 |
 |---|---|---|
-| **performance-review** | 周复盘：数据、诊断、优化建议，顺手把好稿子入素材库 | 「这周数据怎么样」 |
-| **competitor-watch** | 对标账号监控——学手法，也看自己在坐标系里的位置 | 「竞对在发什么」 |
-
-### 台账（可选）
-
-| Skill | 作用 | 触发 |
-|---|---|---|
-| **ledger** | 把各节点产出写进飞书多维表格，并回读三类查询：7 天撞题查重 / Pattern「≥2 次」闸 / P0 落地率与断点告警。**全仓唯一调 lark-cli 的地方** | 「写台账」「落地率多少」 |
-
-> 不配 `config.md` 的 `LARK_BASE` 就整条跳过，其余 7 个 Skill 照常跑。
-> 装了之后的好处是**几个"靠模型数数"的判断改由数据库算**——
-> 尤其素材库去重和 Pattern 的「≥2 次」准入闸，那两处数错了不会报错，只会让一次偶发爆款被制度化成"稳定模式"。
+| **performance-review** | 周复盘：数据、诊断、优化建议，顺手把好稿子入素材库；也管对标账号监控——学手法，看自己在坐标系里的位置 | 「这周数据怎么样」「竞对在发什么」 |
 
 ---
 

@@ -61,14 +61,41 @@ claude mcp add --scope user --transport http followin https://mcp.followin.io/v2
 `metrics` 与 `signal` 的美股调用都传 `asset_type="tradfi"`；**`news` 搜索模式不传**——传了召回大降且不报警，路透 / 彭博 / WSJ 会整批丢失（N-145）。
 
 1. **`metrics` 市场层**：`metrics(keywords=[≤5 个], query="行情", asset_type="tradfi", verbosity="detail")` 取指数或 ETF 市场背景、自选股当前价/最近收盘、涨跌、成交量。必须用 `detail`：standard 不带 `changePercentage` / `priceAvg50` / `priceAvg200`（N-150）。盘前 / 盘后的个股报价在 `extendedHoursQuote`（只有 bid / ask / size / volume / timestamp，没有成交价和涨跌；三大指数没有，部分个股缺失，N-150），盘前价 = (bid+ask)/2，对快照 `price`（即上一 regular 收盘）自算涨跌；盘前时段快照自带的 `changePercentage` 是上一交易日涨跌，不能当当日涨跌（见下方价格时点第 1 条）。历史走势用 `query="历史走势"` + `time_range` + **`limit`**——不传 `limit` 时每只只回 10 根日线（2026-10-08 实测：`time_range="30d"` 每只 10 行），要 20 日高低点就传 `limit=25`。量比用的小时线另取一次（写法见下文"异动"）。技术指标用 `query="均线 指标"`。⚠️ 日线的 `change` / `changePercent` 是**当日收盘对当日开盘**，不是对前一日收盘（N-131）——多日涨跌和波动一律用相邻两天的 `close` 自算；**美东 9:30–16:00 之间运行时，日期等于今天（美东）的那根是未收盘的半截 K 线**，`close` 比快照滞后（2026-10-08 实测：美东 10:09 NVDA 日线 close 234.05、成交量 1486 万，同时刻快照 235.55、1761 万），自算时剔除；16:00 后运行时这根已收盘（2026-10-09 实测美东 21:40：MU 日线 close 1035.84 与快照一致），照常使用。当日涨跌一律用快照 `price` 对 `previousClose`。价格、涨跌、成交量只读 `market.snapshot`：同一次 `query="行情"` 有时还会带 `fundamentals` 的 `profile_block`，其中 `price` / `volume` 与快照不一致（2026-10-09 实测 SNDK 1609.46 对快照 1609.07）。
-2. **`metrics` 基本面层**：`metrics(keywords=["<TICKER>"], query="行情 分析师评级 目标价", asset_type="tradfi", limit=20)` 一次拿快照、最新一季财报（`fiscal_quarters[0].earnings_surprise` / `financial_statement`；数组有多个元素时按 `period_end` / `report_date` 认季，不默认取 `[0]`——2026-10-08 实测 PCVX `[0]` 没有 `earnings_surprise`，它在 `[1]` 且 `fiscal_period` 为 null）、下一次财报日期（`next_earnings_estimate.date`）与分析师评级；估值比率在不写 query 的默认返回里（`valuation_block.ratios_ttm`）。`next_earnings_estimate.date` 会跳季（N-149：TSLA 上季 07-22 公布，返回 2027-02-03），距上次 `report_date` 超过约 100 天就标"日期待核"，不写成确定日期。`analyst_grades` 不带时间窗（N-147），只把近 30 天的行当"评级变化"。**必须传 `limit=20`**（上限 20，超出报 `parameter_partial`）：不传只回 10 行，同一天十几家时事件日的行会被截掉，"查不到事件日"就会误判（2026-10-09 实测 MRVL：默认 10 行里 10-07 只有 10 家、没有摩根士丹利；`limit=20` 才看到 10-07 共 15 家，含摩根士丹利 `maintain`）。20 行全落在事件日之后时说明可能没取全，写"评级库前 20 行未覆盖事件日"，不写"查不到"。该表没有目标价字段，只调目标价、评级不变的动作在表里是 `maintain`。
+2. **`metrics` 基本面层**：`metrics(keywords=["<TICKER>"], query="行情 分析师评级 目标价", asset_type="tradfi", limit=20)` 一次拿快照、最新一季财报（`fiscal_quarters[0].earnings_surprise` / `financial_statement`）、下一次财报日期（`next_earnings_estimate.date`）与分析师评级；估值比率在不写 query 的默认返回里（`valuation_block.ratios_ttm`）。财报数字按本节末尾的口径读。`analyst_grades` 不带时间窗（N-147），只把近 30 天的行当"评级变化"。**必须传 `limit=20`**（上限 20，超出报 `parameter_partial`）：不传只回 10 行，同一天十几家时事件日的行会被截掉，"查不到事件日"就会误判（2026-10-09 实测 MRVL：默认 10 行里 10-07 只有 10 家、没有摩根士丹利；`limit=20` 才看到 10-07 共 15 家，含摩根士丹利 `maintain`）。20 行全落在事件日之后时说明可能没取全，写"评级库前 20 行未覆盖事件日"，不写"查不到"。该表没有目标价字段，只调目标价、评级不变的动作在表里是 `maintain`。
 3. **`news(query="<公司英文名> <TICKER>", time_range="24h"~"7d", limit=N)`**：每只标的一次调用，同时读两桶——articles 桶看重大新闻、公告与催化，**social 桶**看社媒热度（实际约 2N 条，N-25）；social 按原帖 URL 去重后再计数。公司名撞常见词或同名公司时（`PTC` 会混进 PTC Therapeutics / PTC Industries），逐条核正文是否为目标公司再计入。市场级热度另用同样写法搜主题词。
 4. **结构化研报走 `metrics(keywords=[…], query="research reports", asset_type="tradfi", date_from=…, date_to=…)`**（红线 12：query 必含研报意图词）。目标价、评级和结构化 thesis 仍以 `metrics` 为准。多标的一次调用时**所有标的共用一页 10 张卡**，靠前的标的会把后面的挤成 0 条（2026-10-08 实测：5 只同批 NVDA 6 + MU 4，TSLA 返回 0 且无 warning；TSLA 单独查有 3 篇）。判读：某标的为 0 且带 `no_research_reports` warning 才是"无研报"；为 0 但无该 warning、且 `meta.pagination` 里 `has_more:true`，按"被挤出"处理，单独补查或翻页。
-5. **喊单与 13F 合查 `signal(keywords=[≤5 个], categories=["kol_call","institutional"], asset_type="tradfi", limit=50)`；内部人按只单独查、翻页（见 5b）**：**必须显式列出 `categories`**（2026-10-01 实测：省略后只传 ticker 返回空），两类一次调用仍只计 1 额度；`limit` 对每类分别生效、默认 10，多票帖拆出的行会把目标票挤出（N-151），所以传 50。
-   **5b. 内部人**（P0，N-176②）：合查时内部人的 50 行是同批所有标的合计，排在后面的票可能一行都没有；2026-10-19 起接口不再把申报行合并，单查 MU `limit=50` 一页也只覆盖 10-13~10-15 三天。所以对每只个股单独查，**两段取数**（2026-11-17 起，N-195；翻页读的存档 11-07 起停更，只翻存档会看不到之后的申报）：① 实时段 `signal(keywords=["<TICKER>"], categories=["insider_trading"], asset_type="tradfi", limit=50)`（不传 `sort_by`、不带 `paginate`），拿到最新 50 行；② ① 最旧一条公司内部人行（不带 `_chamber`）的 `transactionDate` 仍晚于今天 − 90 天时，同样参数加 `paginate=true` 翻存档往前补，`meta.pagination.insider_trading.has_more` 为 `true` 时把 `next_cursor` 原样填进 `cursor`、其余参数不变续翻，翻到最旧一条公司内部人行早于今天 − 90 天、或 `has_more:false` 为止。两段按 caveats 现行用法「内部人」一条的去重键合并，重复时以实时段为准；只计 `include_in_effective:true` 的行；同一申报人、同一交易日、同一 `transactionType` 两段给出不同版本（修正版 4/A）时以存档段为准，不两份都计（caveats 现行用法「内部人」）；① 满 50 行、且其最旧一条公司内部人行晚于 ② 最新一条公司内部人行时，两段之间可能缺行，写「A~B 之间可能有漏」。两段合计**每只最多 4 次**（每次 1 额度；5 只个股这一路最多 20 次调用；2026-10-19 用户定上限 4，MU 这类申报密集的票才能覆盖满 90 天）。**截断自检**：到 4 次仍没到 90 天，该票的内部人结论把"近 90 天"改写为实际覆盖起点（如"10/13 以来只有卖出"），买卖股数 / 金额写"至少"。2026-10-19 实测示例 watchlist：DRAM 是 ETF 不调；SNDK 2 页回到 05-25、MRVL 2 页回到 07-15，覆盖满 90 天；NOK 1 页 `has_more:false`、只有议员行；MU 第 1、2 页都停在 10-13，第 3 页到 08-18、第 4 页到 07-01 覆盖满 90 天——按 4 页上限这一路共 9 次调用（原 2 页上限时为 7 次、MU 只能写"10/13 以来"）。以上是 10-19 只翻存档时的实测；改两段取数后每只多 1 次实时段调用、存档少翻一页，上限不变。
-   ETF / 基金（快照 profile `isEtf:true`）不查内部人：代码可能被旧公司用过（2026-10-09 实测 `DRAM` 返回 2014–2017 年 Dataram 公司 CIK 0000027093 的申报，含 `P-Purchase`）。个股的议员行核对 `assetDescription` 是否为本公司（同日实测 `MU` 混进一行 "MIRION TECHNOLOGIES"），对不上的剔除。内部人回看窗口 90 天：公司内部人按 `transactionDate`、议员按 `disclosureDate` 只留近 90 天的行（合查会挤掉后面的票：2026-10-08 实测 5 只同批恰好 50 行，NVDA 22、PCVX 19，MU / PTC / TSLA 各 3，MU 的 CEO 08-21 一批 `S-Sale` 全被挤掉，所以内部人只走 5b）。不带 `time_range`（13F 带窗口会被拒，喊单上游只覆盖最近 24 小时；内部人上不生效，返回 `parameter_partial`、结果与不带时相同——2026-10-19 实测 MU `45d`，传了也不代表只有 45 天）；喊单行按 `symbol` 自行筛并按 `source_url` 去重（一条推文提到多个标的会拆成多行，N-136），去重后 <10 帖不称"共识"，美股喊单方向结构性单边看多（N-100），只报帖数与原话，不报多空比。内部人按 `transactionDate` 自行过滤，卖出只认 `S-Sale`、买入只认 `P-Purchase`（`M-Exempt` / `F-InKind` / `A-Award` 是行权、代扣与授予，不是主动交易）；国会议员交易带 `_chamber` 字段、滞后 2~4 周申报，按 `disclosureDate` 判新旧（N-137）。只有议员行、没有 Form 4 行的多半是外国发行人（2026-10-09 实测 `NOK` 只回 14 条议员行），写"外国发行人无 Form 4"，不写"无内部人交易"。需要精确股数 / 金额时，单独调 `signal(keywords=["<TICKER>"], categories=["insider_trading"], filing="<申报编号>", limit=50)` 读整份申报（2026-10-19 新增，不受 `limit=50` 截断；只能带 1 个代码、不传 `sort_by`，`has_more:true` 时把 `meta.pagination.insider_trading.next_cursor` 填进 `cursor` 翻页）；申报编号取行内 `url` 里的 accession（如 `…/0001242654-26-000015-index.htm` → `0001242654-26-000015`）。默认视图已隐藏被 4/A 取代的原申报；`filing` 读取默认 `revision_view="history"`，带 `superseded_by` 的行不计入（2026-10-19 实测 MU CEO 8/21 读到 27 行、卖出合计 40,000 股，与 SEC 原件一致）。同一申报人、同一 `securityName`、同一 `directOrIndirect` 前后两份申报的 `securitiesOwned` 之差只当提示，只比同一账户——同股数同价、分属不同账户的行仍会被去重，`filing` 也补不回（N-187）；持股差也不当卖出股数（对照 SEC 原件 MU CEO 8/21 实卖 40,000 股，持股差是 48,715），持股差大于申报行股数时写"申报后持股较上一份申报减少约 N 股（持股变化与申报行不符，原因未明）"，股数以申报行为准（同日实测 MU CBO 8/18 那行本身完整、持股差多 1.8 万股，Followin 里查不出原因）；持股差小于申报行股数或持股反增是中间有归属入账（同日实测 MRVL CEO 8/17），照申报行写。写到内部人卖出结论时，在该句后加"内部人数据来自接口，近期发现缺行（N-187），结论仅供参考"——同价不同账户的行仍会被去重，接口也自标 `revision_complete=false`。13F 的 `*_change_percent` 恒为 0，只用持仓绝对值（N-134 ⑦）；季末后头几周会切到只剩零星几家的新季度（N-152），不据此判断机构动向。只解读实际返回的类别。
+5. **喊单 `signal(keywords=[≤5 个], categories=["kol_call"], asset_type="tradfi", limit=50)`；内部人每只个股单独查一次（见 5b）**：**必须显式列出 `categories`**（2026-10-01 实测：省略后只传 ticker 返回空），一批 1 额度；**不拉 13F**——季度数据、季末后头几周只剩零星几家（N-152），变化率恒为 0（N-134 ⑦），盘前用不上；`limit` 默认 10，多票帖拆出的行会把目标票挤出（N-151），所以传 50。
+   喊单行按 `symbol` 自行筛并按 `source_url` 去重（N-136），去重后 <10 帖不称"共识"；美股喊单方向结构性单边看多（N-100），只报帖数与原话，不报多空比。只解读实际返回的类别。
+   **5b. 内部人**（P0）：每只个股 `signal(keywords=["<TICKER>"], categories=["insider_trading"], asset_type="tradfi", limit=50)` 一次，1 额度；ETF / 基金（快照 profile `isEtf:true`）不查——代码可能被旧公司用过（2026-10-09 实测 `DRAM` 返回的是 2014–2017 年 Dataram 公司的申报）。议员按 `disclosureDate` 判新旧。读法：
+
+<!-- 母本:内部人 -->
+**内部人口径**
+
+- **一只票只查一次**：`limit=50`，不传 `time_range`（对内部人不生效，合查时还会让别的类整类消失），不翻页、不按申报编号读整份——翻页和整份读的都是 2026-11-07 起停更的存档（N-195）。单只票和喊单放在同一次查（`categories=["kol_call","insider_trading"]`），行数按类分别算，不多花额度；一次查多只票时 50 行是大家共用的，后面的票会被挤掉，所以内部人不能多只合查。ETF 没有内部人申报。
+- **只算主动买卖**：`formType` 为 4 或 4/A 的 `P-Purchase`（买）和 `S-Sale`（卖）；行权、授予、扣税、赠与（M-Exempt / A-Award / F-InKind / G-Gift）和 Form 3 不算，`include_in_effective:false` 的行不算。按 `transactionDate` 只留近 90 天（按美东日期数），议员行同样。
+- **起点写实际的**：返回按交易日倒序、满 50 行截断（2026-12-31 核 14 份返回，全部如此），所以公司内部人行里最早的 `transactionDate` 记为 X。X 晚于 90 天前就写「X 以来」，否则写「近 90 天」；「没有买入」也只对这段成立。
+- **不写精确股数**：只写谁、买还是卖、几个交易日、大概金额量级（写「至少约」），不按行数写「N 笔」，不拿前后两份申报的持股差推算。
+- **联合申报先合并**：夫妻或关联实体会把同一笔各报一次；交易日、股数、价格、申报后持股四项都相同的行算一笔，再往下判。
+- **疑似代扣单独说**：满足任一条写「疑似代扣 / 行权」，不当看空证据：① 同一人卖出当天或前 2 个交易日内（中间的周末假日也算）有行权 / 归属行（M 开头），且卖出股数不超过行权股数（同一笔行权通常占两行，按 M 行合计的一半算）；② 两位高管同一天的成交价完全相同。只有扣税行（F 开头）不算——税已经用股票抵掉，之后再卖就是主动卖；同一天卖、价格只是相近的也不算，写「同日多人卖出，原因不明」。卖出日离 X 不到 3 天的，行权行可能刚好被截掉，写「无法判断是否行权后卖出」。
+- **统一买入单独说**：同一天 ≥3 人以同一价格买入，写「疑似持股计划」，不当看多证据（2026-12-31 实测 TSM：一天 30 人同价，每人几十股）。
+- **议员另起一句**：没有 `formType`、有 `disclosureDate` 的行是国会议员（`_chamber` 字段时有时无，不能靠它认），方向看 `type`（Purchase / Sale 开头），金额只有区间，写「X 日交易、Y 日披露」；先核对 `assetDescription` 是本公司。
+- 只有议员行、一条 Form 4 都没有，多半是外国发行人，写「外国发行人无 Form 4」；有 Form 4 但没有主动买卖，写「<上面定的时段>无主动买卖申报」。
+- 写到卖出结论时带一句「内部人数据有缺行，仅供参考」（N-187）。
+<!-- /母本:内部人 -->
+
 6. **`twitter`**：仅在用户点名账号、指定推文或需要某条推文的回复上下文时使用，不拿它替代一般社媒搜索。按账号拉推文用 `twitter(action="user_tweets", user_name="<handle>", verbosity="detail")`，不传 `limit`（会在本地截短，截掉的翻页找不回）；指定推文用 `tweets_by_ids`；线程用 `tweet_thread(tweet_id=…)`，取不到再用 `tweet_replies(tweet_id=…)` 按 `author.id` 筛出作者本人的续推。返回是扁平 `results[]`（`created_at` / `author.screen_name` / `favorite_count` / `url`），只保留同时有 `text` 和 `author` 的记录；没有 `url` 时自己拼 `https://x.com/<screen_name>/status/<id>`。`meta.warnings` 带 `local_display_truncated` 时有推文被省掉且翻页拿不回，不写「该时段没发」。报错含 `50303` 或 `quota_exceeded` = 推特额度用完，停掉后面所有 `twitter` 调用、不重试，报告里写「推特数据没拉到」（N-199）。`search` 不稳定（N-89），不用它找社媒热度（热度走第 3 步 `news` 的 social 桶）。
 7. **`subscription`**：用户要求维护 KOL 喊单关注收件箱时使用。它是拉取式未读箱，不是服务端主动推送。
+
+<!-- 母本:财报口径 -->
+**财报数字口径**
+
+- **按字段找最新一季，不默认 `fiscal_quarters[0]`**：`earnings_surprise`（实际对预期）和 `financial_statement`（营收、EPS）可能分在两个元素里。两块在同一元素且 `fiscal_period` 不为空才确定是同一季；分开的，对 `report_date` 和 `period_end`，对不上就不放在一起比（N-149）。
+- **两个 EPS 不是一回事**：`actual_eps` 是分析师口径（多为调整后），财报口径取 `epsDiluted`（GAAP 稀释），不取 `eps`。超预期用前者判并注明"调整后口径"；两者一正一负时必须写"本季 GAAP 为亏损"。
+- **-100% 是缺数据**：`actual_revenue` 为空时 `revenue_surprise_pct` 会显示 -100，按缺失处理。
+- **刚发的那一两天数据可能没更新**，命中任一条就当没更新，不拿上一季顶替：`earnings_surprise` 整块没有；`next_earnings_estimate.date` 已到或已过、且不等于 `report_date`；`next_earnings_estimate.date` 比 `report_date` 晚 150 天以上（跳季了，N-163）。没更新时按本文写明的回退顺序取；没写顺序就从 `news()` 取媒体或公司原文的实际值和预期值，标来源。
+- `next_earnings_estimate.date` 是预估日，距上次 `report_date` 超过 120 天的标"日期待核"。
+- 返回里只有最新一季有"实际对预期"，推不出"连续几季超预期"；最近 4 季里没有去年同期，算不出同比。
+<!-- /母本:财报口径 -->
 
 ## 每次报告的固定结构
 
@@ -90,13 +117,24 @@ claude mcp add --scope user --transport http followin https://mcp.followin.io/v2
   - 小时线取不到时，退回"成交量 ÷ 20 日日均量"并标明不是量比、不据此判异动；`extendedHoursQuote.volume` 同样只作参考。⚠️ `change` 是**美元变动量不是百分比**（N-47），百分比自算 `change/previousClose×100`，别拿 `change` 与新闻里的 % 交叉核实。
 - 关键技术位与触发条件。技术位只取可复核的数：前收 `previousClose`、最近 10 / 20 个交易日收盘高低点（历史日线，剔除当日半截 K 线）、`priceAvg50` / `priceAvg200`、`yearHigh` / `yearLow`，以及事件价（收购报价、跳空前收盘、增发定价）；不写凭感觉画的支撑压力。
 - 最近催化、重大新闻、公司公告、财报/研报变化。
-- 去重后的社媒热度、KOL/内部人/机构信号及样本量。
+- 去重后的社媒热度、KOL/内部人信号及样本量。
 
 价格时点用**字段判据**判定，不用挂钟时间猜，按下面顺序：
 
 1. **盘前报价**（2026-10-09 08:27 ET 盘前实测：NVDA / MU / TSLA 与 SPY / QQQ / DIA 都带 `extendedHoursQuote`，`timestamp` 在调用前 1 分钟内，买卖价差 ≤0.07%；PTC、PCVX 不带（PTC 已连续 4 次缺），三大指数不带；常规时段整个字段消失，N-150 / N-157）：快照带 `extendedHoursQuote` 且 bid / ask 都非空时，盘前价 = (bid+ask)/2，标"盘前报价（买卖中间价）"并注明 `timestamp`；涨跌对快照 `price` 自算。**兜底**：取不到（字段缺失、bid 或 ask 为空）时价格写"最近收盘"，不用新闻里的百分比顶替，按下面第 2、3 条判定；**这类票的盘前涨跌写"盘前无报价"，不判异动（涨跌一项）、不参与按涨跌排序**——快照的 `changePercentage` / `price` 对 `previousClose` 在盘前算出来的是**上一交易日**涨跌，要写就单列并标"上一交易日"（2026-10-09 实测：MU 照 `price` 对 `previousClose` 是 −4.79% 会误判异动，盘前中间价实为 +1.81%；PCVX 无盘前报价，按上一交易日 −2.90% 会被排进组合视角第一）。
-2. **最近收盘**：返回里 `_quote_session=="regular_inactive"` / `_quote_cache=="last_regular"`（N-48）即是上一个 regular 收盘——盘前时段快照的 `price` 仍是旧收盘，标"最近收盘"，不得称为盘前价。
-3. **字段缺失**：没有 `_quote_session`（`^VIX`、外汇、商品和多数小盘股都没有，N-157；2026-10-08 实测美东 10:09 盘中 NVDA / MU / TSLA / PTC / PCVX 与 `^GSPC` / `^IXIC` 全部不带）就看 `as_of`：落在今天美东 9:30–16:00 内才算实时价，早于今天或在此区间外一律标"最近收盘"，不能因为字段缺失就当成实时价。`^VIX` 的 `as_of` 会落在下一交易日盘前而数值仍是上一收盘（N-150），按"最近收盘"写。
+2. **其余**按下面的口径判"实时"还是"最近收盘"；盘前时段 `price` 一定是旧收盘，不得称为盘前价。
+
+<!-- 母本:报价时点 -->
+**报价时点口径**
+
+- 非交易时段，快照的 `price` 是**上一个常规收盘**，不是盘前盘后价，不能写成"现价"。
+- 判断看两步：有 `_quote_session:"regular_inactive"` → 最近收盘；没有这个字段（指数、外汇、小盘股，盘中连大盘股也常没有，N-157）→ 看 `as_of`（**UTC，先换成交易所当地时间**：`16:00Z` 是美东 11:00 或 12:00，不是收盘），落在**当天该交易所常规时段内**才算实时（美股美东 9:30–16:00，不含 16:00 整；港 / 日 / 韩 / 台按当地），其余一律最近收盘（`^VIX` 见下条）。
+- 写法：实时写"截至 HH:MM"，收盘写"MM/DD 收盘"。`^VIX` 夜里也在走，`as_of` 可能晚于其他指数（N-150）：晚于上一个收盘就写"截至 HH:MM"，不当成昨收。
+- 快照的 `change` 是**美元变动量**，涨跌幅自己算 `change ÷ previousClose`，而且它说的是 `price` 那一天的涨跌，不是盘后的。
+- 盘前盘后价只看 `extendedHoursQuote` 的买卖价（盘中不返回这个字段），没有时可以引新闻里的成交价并标"据 X·盘后"，不引新闻里的涨跌百分比；和常规收盘分开写。
+<!-- /母本:报价时点 -->
+
+盘前报价取不到时以上面第 1 条为准：写"最近收盘 / 盘前无报价"，新闻里的盘前价不进异动判断和排序。
 
 ### 3. 持仓对应计划
 
@@ -143,10 +181,10 @@ claude mcp add --scope user --transport http followin https://mcp.followin.io/v2
 调用纪律（每次运行都遵守）：
 - metrics / signal 传 asset_type="tradfi"，news 搜索不传；标的放 keywords 数组，每次 ≤5 个，调用后核对 meta.warnings 并把请求列表与返回行做差集。
 - 第一次行情调用兼作探针：status="degraded" 且 severity="source_dead" 时跳过其余行情 / 历史 / 内部人调用，对应段落写"缺数据"。
-- 行情用 verbosity="detail"。盘前价 = extendedHoursQuote 的 (bid+ask)/2，对快照 price 自算涨跌（08:30 ET 能否取到该字段待盘前实测）；取不到时写"最近收盘"，不用新闻百分比顶替；带 _quote_session="regular_inactive"、或 as_of 不在今天美东 9:30–16:00 内的价格一律标"最近收盘"。
+- 行情用 verbosity="detail"。盘前价 = extendedHoursQuote 的 (bid+ask)/2，对快照 price 自算涨跌；取不到时价格写"最近收盘"、盘前涨跌写"盘前无报价"，不用新闻百分比顶替，这类票不按涨跌幅判异动、不参与按涨跌排序（快照自带的涨跌是上一交易日的）；带 _quote_session="regular_inactive"、或 as_of 不在今天美东 9:30–16:00 内的价格一律标"最近收盘"。
 - 价格、涨跌、成交量只读 market.snapshot，不读 fundamentals.profile_block。快照 change 是美元变动量；日线 change / changePercent 是收盘对开盘。当日涨跌用快照 price 对 previousClose 自算；多日涨跌用相邻两天 close 自算，美东 9:30–16:00 运行时剔除日期为今天的未收盘 K 线（16:00 后这根已收盘，照用）；历史日线显式传 limit。
 - 量比：metrics 传 interval="1hour"、limit=340（每天 16 根含延长时段，时间戳为美东），只用已走完的小时线；盘中从 09:00 那根起算，盘前从 04:00 起算，16:00 后到次日 04:00 前运行取当天 09:00–16:00 八根（16:00 那根含收盘竞价），与前 20 日同几根的均值比；缺的小时线按 0 计。16:00 后运行的报告标"收盘后快照"。
-- 喊单 / 13F 用 signal(keywords=[≤5 个], categories=["kol_call","institutional"], limit=50) 合查，不带 time_range；内部人每只个股单独两段取数：先 signal(keywords=["<TICKER>"], categories=["insider_trading"], limit=50) 取实时段（不带 paginate，含 11-07 以后的申报），最旧一条公司内部人行仍晚于今天 − 90 天时再加 paginate=true 翻存档（存档 11-07 起停更），has_more:true 时把 meta.pagination.insider_trading.next_cursor 填进 cursor 续翻，到最旧一条公司内部人行早于今天 − 90 天或 has_more:false 为止；两段去重合并、重复以实时段为准，只计 include_in_effective:true 的行、同一笔两段版本不同（4/A）以存档段为准，合计每只最多 4 次；到 4 次仍没到 90 天，就把"近 90 天"改写为实际覆盖起点（如"10/13 以来"），买卖写"至少"；喊单按 symbol 筛、按 source_url 去重，<10 帖不称共识；内部人只认 S-Sale / P-Purchase，回看 90 天（议员按 disclosureDate，核对 assetDescription 是本公司）。ETF 不查内部人；只有议员行的写"外国发行人无 Form 4"。内部人上 time_range 不生效（返回 parameter_partial），窗口自己按日期过滤；要精确股数时用 signal(keywords=["<TICKER>"], categories=["insider_trading"], filing="<行内 url 里的申报编号>", limit=50) 读整份申报，带 superseded_by 的行不计入；filing 只读存档，11-07 以后的申报读不到，只能用实时段的行加总、满 50 行时写"至少"。持股差只当提示、只比同一账户（securityName + directOrIndirect 相同），之差大于申报行股数时，写"申报后持股较上一份申报减少约 N 股（持股变化与申报行不符，原因未明）"，不把持股差写成卖出股数；写到内部人卖出结论时加一句"内部人数据来自接口，近期发现缺行（N-187），结论仅供参考"。
+- 喊单用 signal(keywords=[≤5 个], categories=["kol_call"], limit=50)，不带 time_range；不拉 13F；喊单按 symbol 筛、按 source_url 去重，<10 帖不称共识。内部人每只个股单独查一次 signal(keywords=["<TICKER>"], categories=["insider_trading"], limit=50)，ETF 不查，不翻页、不带 time_range；只认 Form 4 的 S-Sale / P-Purchase，按 transactionDate 留近 90 天，起点写公司内部人行里最早的 transactionDate（晚于 90 天前就写"X 以来"），不写精确股数；本人当天或前两个交易日内有行权行（M 开头）且卖出股数不超过行权股数、或两位高管同日成交价完全相同的写"疑似代扣"，只有扣税行（F）的不算，只是同日卖出的写"原因不明"；议员（没有 formType 的行）另起一句，按 disclosureDate 判新旧，核对 assetDescription 是本公司；只有议员行的写"外国发行人无 Form 4"；写到卖出结论时加一句"内部人数据有缺行，仅供参考"。
 - 新催化按事件日期判：24 小时内发布、但转述更早事件的稿子不算。
 - 基本面 fiscal_quarters 有多个元素时按 period_end / report_date 认季，不默认取 [0]。
 - 分析师评级调用传 limit=20（默认只回 10 行，事件日的行会被截掉）；核对新闻里的评级动作前先确认 20 行覆盖到事件日。

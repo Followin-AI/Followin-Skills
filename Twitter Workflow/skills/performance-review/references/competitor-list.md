@@ -2,9 +2,9 @@
 
 <!-- INIT-STATUS: template-default — 出厂占位，未经用户填写。填好后删掉这一行。 -->
 
-> ⚠️ **初始化文件** — 全是占位符，**填你自己的账号**。SKILL.md 的周扫、performance-review 的 Step 0 行业基线、选题环节的撞车查重都读这张表。
+> ⚠️ **初始化文件** — 全是占位符，**填你自己的账号**。performance-review 的 Step 0（行业基线 + 竞对周报）读这张表；选题环节的撞车查重读 `config.md` 的 `BENCHMARK_KOLS` / `BASELINE_KOLS`，从这张表里挑。
 
-名单只有两类角色（含义见 SKILL.md 开头）：**🎯 BENCHMARK = 老师**（学 voice / hook / Pattern），**📏 BASELINE = 坐标**（只取基线数字，不学 voice，不互动）。
+名单只有两类角色（含义见 `competitor-scan.md` §1）：**🎯 BENCHMARK = 老师**（学 voice / hook / Pattern），**📏 BASELINE = 坐标**（只取基线数字，不学 voice，不互动）。
 
 ---
 
@@ -40,7 +40,7 @@
 |---|---|---|
 | BENCHMARK | 每周（可对最关键的 2–3 个提到每日） | Top 3 推文的开头句式、有没有可直接复用的格式 |
 | BASELINE | 每周 | 只取 中位 / max / 发文量 及其 WoW Δ% |
-| 全量沉淀 | 每周固定一次 | ≥2 次出现的句式 → 写进 performance-review 的 `patterns.md`；全员空白话题 → 进下周选题池 |
+| 全量沉淀 | 每周固定一次 | ≥2 次出现的句式 → 写进 `patterns.md`；全员空白话题 → 进下周选题池 |
 | 名单审计 | 每月 | 升降级、补新目标、清理停更账号 |
 
 ## 维护规则

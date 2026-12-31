@@ -48,7 +48,7 @@ description: "Master orchestrator for your daily crypto/macro Twitter operations
 | 必检项 | 没填的后果 |
 |---|---|
 | **`config.md` 的 🔴 三项**（`ACCOUNT` / `STATE_DIR` / `BRIEF_DIR`）| `ACCOUNT` 空 → 所有拉自家数据的调用直接失败；目录空 → 候选池无处落盘，下游扑空。⚠️ **同时检目录不能指向 `/tmp`**（config.md §校验 自己声明的规则）——重启即清，跨天资产全丢 |
-| `references/operations-plan.md` **§二**（每日配额）| 不知道该出几条，会一直出稿 |
+| `references/operations-plan.md` **§二**（只看「日发推目标」那一行有没有数字；时段表没填不拦）| 不知道该出几条，会一直出稿 |
 | `references/operations-plan.md` **§七**（风险红线）| 不设红线 |
 | `references/voice-guide.md` 的 **❌「不能做」那节** | 无内容红线；其余节留空只降质量，不阻塞 |
 
@@ -106,11 +106,11 @@ NOW_MS=$(( $(date +%s) * 1000 ))
 - 频次上限 / 内容配比 / 内容红线 → `references/operations-plan.md` §二 §三 §七
 - 人设 & 语气 → `references/voice-guide.md`
 - 黄金时段 → `references/content-calendar.md` + `performance-review/references/audience-profile.md`
-- 竞对 / KOL 名单 → `competitor-watch/references/competitor-list.md` · `engagement/references/kol-targets.md`
+- 竞对 / KOL 名单 → `performance-review/references/competitor-list.md` · `engagement/references/kol-targets.md`
 
 ### ⚠️ 账号锚定红线
 
-**MCP 登录账号 ≠ 运营账号**：登录账号只决定"能不能发推"，不决定"分析谁的数据"。❌ 调 `whoami` 拿 username 当分析对象；✅ 所有拉自家数据的调用（performance-review / engagement / competitor-watch 基线）一律锁 **`config.md` 的 `ACCOUNT`**（唯一权威，operations-plan §一 只做展示不做取值），跑之前先打印 `🎯 当前运营账号：@[你的账号] / followers：[实测值]` —— 锚错了整轮数据全废。
+**MCP 登录账号 ≠ 运营账号**：登录账号只决定"能不能发推"，不决定"分析谁的数据"。❌ 调 `whoami` 拿 username 当分析对象；✅ 所有拉自家数据的调用（performance-review / engagement）一律锁 **`config.md` 的 `ACCOUNT`**（唯一权威，operations-plan §一 只做展示不做取值），跑之前先打印 `🎯 当前运营账号：@[你的账号] / followers：[实测值]` —— 锚错了整轮数据全废。
 
 ### MCP 数据源
 
@@ -141,7 +141,7 @@ NOW_MS=$(( $(date +%s) * 1000 ))
 
 ## 2. 流水线顺序硬锁
 
-**单向有序图，不跳节点、不并行交叉**：trend-scout（简报 + candidates JSON）→ topic-engine（Top 5 × 每题 3 角度）→ 用户选定主推角度 → tweet-composer（终稿）→ 人工确认发布 → engagement（互动）+ performance-review（追踪 + 爆款入库 → Pattern 升级）→ 下轮起跑。
+**单向有序图，不跳节点、不并行交叉**：trend-scout（简报 + candidates JSON）→ topic-engine（Top 5，每题 1 个主角度 → 选中的题展开 3 角度）→ 选定主推角度 → tweet-composer（终稿）→ 人工确认发布 → engagement（互动）+ performance-review（追踪 + 爆款入库 → Pattern 升级）→ 下轮起跑。
 
 ### 🚫 违规识别 + 应答
 
@@ -152,63 +152,50 @@ NOW_MS=$(( $(date +%s) * 1000 ))
 | "大概意思就是 X，直接写吧" | 不验上游入参 | 回 topic-engine 补齐 7 项入参再起草 |
 
 另三条：用户问"你看哪条最好" → 给推荐 + 理由，但**最终由用户拍板**；复盘需 ≥5 个工作日连续数据（不足即噪声）；对标账号只能取自 `competitor-list.md` 白名单，不许现编。
-上游节点缺料（简报缺分区 / 候选不足 / 每题只给 1 个角度）→ **退回该节点补齐**，不带病下传。
+上游节点缺料（简报缺分区 / 候选不足 / 选中的题只给 1 个角度）→ **退回该节点补齐**，不带病下传。
 **例外**：见 §1 那张「跳节点权限」表——那里是唯一权威，本节不重复判据。
 
 ## 3. 节点验收 lint（缺项不准下传）
 
-**trend-scout**：① 简报分区齐（📊 实时数据区 / 📰 叙事摘要区，数字不混用）② candidates 落盘 `$STATE_DIR/trend-scout-candidates/$DATE.json`（刷新档 `-HHMM`）**且索引 `$DATE-latest.txt` 已写、内容指向的 json 真实存在** —— 只验 json 不验索引，会出现「lint PASS 但 topic-engine 的强制读当场扑空」③ 候选数达标（首扫 ≥12 / 刷新 ≥7；候选池顶层 `concentrated_day=true` 时按独立事件数算、不判缺项，同 trend-scout §5.0 / topic-engine §2）
-
-**topic-engine**：① 5 个选题块（候选只有 3–4 条、已按 topic-engine §8 降级并标注时为 3 个）② 每题 3 角度备选 A/B/C ③ 每角度 5 要素齐（核心观点 / 反共识维度 / Hook / 反向风险 / 结尾金句）④ 每角度标 Pattern 编号 + 内容类型（**两轴都标**：轴 A 形态 + 轴 B 角色，见 operations-plan §三）⑤ 主推角度有打分明细 + 3 角度对比表 ⑥ 不与近 7 天已发选题撞角度 —— **数据源 = `twitter(action="user_tweets")` 现拉自家近 7 天原创推**（剔 reply 与 `RT @` / `RT@`），不依赖任何本模板不产出的历史清单文件；拉不到就记 WARN「查重未执行」，**不许当 PASS 划过去**
-
-**tweet-composer**：① 7 项入参齐 ② 字符预算（单推 ≤280 加权；Thread 逐条核）③ 反向风险在**正文**里而不只在 metadata ④ 配图方案 + 首评草稿齐（**完整终检见 tweet-composer §9 的 [阻塞]/[披露] 清单，条数以那里为准，本处不复述**——写死条数就是漂移源，同 performance-review 那条原则）
-
-**台账（可选）**：`config.md` 配了 `LARK_BASE` → 每个节点验收后按 `ledger/SKILL.md` §2 那张表调 `ledger` 写入（别的 Skill 不直接调 lark-cli）；
-此时 7 天撞题查重 / Pattern「≥2 次」/ P0 落地率**以 ledger §3 回读为准**，本地办法（现拉 `user_tweets`、数 `patterns.md`）只在回读失败时兜底并标降级（ledger §4）。
-没配 → 不调，终稿末尾标一行「本轮未写台账：LARK_BASE 未配置」。
+各节点按自己文件里的自查清单走，**本文件不再重验一遍**：trend-scout §7 · topic-engine §10 · tweet-composer §9。
+调度器只做两件事：
+- 节点自查报 FAIL（tweet-composer 是 [阻塞] 项 FAIL）→ 退回该节点补齐，不往下传。
+- 进 topic-engine 前确认 `$STATE_DIR/trend-scout-candidates/$DATE-latest.txt` 存在、指向的 json 真实存在，免得跑到 topic-engine 才扑空。
 
 ## 4. 价格数据铁律（贯穿全流程）
 
 1. **单一信源**：推文里任何价格 / 涨跌幅只能引用 `mcp__followin__metrics` 返回的数字，新闻标题与热榜话题里的价格一律视为"历史叙述"。
 2. **简报分区**：「📊 实时数据区」只放 API 硬数据，「📰 叙事摘要区」放新闻 / 观点 / 事件并标来源，两区数字不混用。
-3. **写稿前二次确认**：起草前若涉及具体价格，**重新调一次 `metrics`**，不用简报里的旧数（采集到写稿隔几分钟，价格会变）。
-4. **质检核验**：检查点③ 硬性项 —— `[ ] 推文中所有价格 / 数据与最近一次 API 返回值一致`。
+3. **写稿时重拉**：涉及具体价格的，由 tweet-composer 起草前重新调一次 `metrics` 并核对一致（tweet-composer §5 第 4 条），不用简报里的旧数。
 
 ## 5. 主流水线：内容生产
 
 ```
-[热点采集] → 检查点① → [选题排序] → 检查点② → [价格二次确认] → [撰写 + 事实核查] → 检查点③ → [终稿] → [发布后 SOP]
- trend-scout           topic-engine            metrics          tweet-composer            人工确认才发
+[热点采集] → [选题排序] → 检查点① → [展开 3 角度] → [重拉价格 + 撰写 + 事实核查] → 检查点② → [终稿] → [发布后 SOP]
+ trend-scout   topic-engine            topic-engine     tweet-composer                          人工确认才发
 ```
 
 ### Stage 1：热点采集 → `trend-scout`
-执行模式（首扫 / 刷新 / 快速 / 突发 / 补充 / 深度）由 trend-scout 定义，按用户措辞传递即可，**模式表不在本文件重复**。输出 = 热点简报（热点 + 链上异动 + 价格快照 + 宏观信号）。
-
-**⏸️ 检查点①（热点筛选）** — 🤖 自动：按热度 + 数据密度筛 Top 3（有链上/价格数据支撑 > 纯新闻 > 纯观点；排除 24h 内发过的同类）。🔧 手动：列表等用户选。
-```
-⏸️ 检查点① — 热点筛选
-1. 🔴 [话题A] 热度 XXX · 数据密度 高   2. 🟡 [话题B] 中   3. ⚪ [话题C] 低
-回复：数字（"1 2 3"）/ "全部" / 补充话题 / "继续"用自动推荐
-```
+执行模式（首扫 / 刷新 / 突发 / 极速）由 trend-scout 定义，按用户措辞传递即可，**模式表不在本文件重复**。输出 = 热点简报（热点 + 链上异动 + 价格快照 + 宏观信号）。
 
 ### Stage 2：选题排序 → `topic-engine`
 - **时效性硬过滤**（最先跑）：>48h 淘汰；24-48h 降级保留且需 ≥2 个数据点
 - **热点匮乏自动补充**：过滤后可用话题 < 2 个 → 回调 trend-scout 补扫（`news` 多 query + `twitter` 批量 + `signal`）后重新选题
 
-**⏸️ 检查点②（选题确认）** — 🤖 自动：选 P0（最多同时推进 2 个选题）并匹配形式。🔧 手动：等用户挑角度 / 调优先级 / 指定形式。
+**⏸️ 检查点①（选题确认）** — 🤖 自动：取 Top 5 里排名最前的 1–2 题作 P0 并匹配形式，展开 3 角度后用推荐的那个。🔧 手动：等用户选题，选完展开 3 角度，再让用户挑角度 / 指定形式。
 ```
-⏸️ 检查点② — 选题确认
-📌 P0 [话题A] · 角度[锐评] · 形式[单推] · 理由[时效强 + 数据充分]   📌 P1 … 📌 P2 …
-回复："P0"/"P1"/"全部" / 调整角度 / 调整形式 / 补充指令 / "继续"
+⏸️ 检查点① — 选题确认
+📌 P0 [话题A] · 主角度[锐评] · 形式[单推] · 理由[时效强 + 数据充分]   📌 P1 … 📌 P2 …
+回复："P0"/"P1"/"全部" / 补充话题 / 调整形式 / 补充指令 / "继续"
 ```
 **形式匹配**：时效高（<2h）+ 数据少 → 单推；数据密度高 + 多维度 → Thread；借势热推 → 引用推。主流水线只产推文级内容。
 
 ### Stage 3：内容撰写 → `tweet-composer`
 四种产出：单推 / Thread（原创）/ Thread（长文拆解）/ 引用推。字符预算、结构模板、事实核查 6 维归 tweet-composer，本文件不重复。
 
-**⏸️ 检查点③（草稿审核）** — 🤖 自动：终检通过直接出终稿等发布。🔧 手动：展示草稿，回复 "OK" 确认 / 修改意见（"开头太弱，换个 hook"）/ "换个风格" / "再写一版" / "太长了"。
+**⏸️ 检查点②（草稿审核）** — 🤖 自动：终检通过直接出终稿等发布。🔧 手动：展示草稿，回复 "OK" 确认 / 修改意见（"开头太弱，换个 hook"）/ "换个风格" / "再写一版" / "太长了"。
 
-**硬性项**：事实核查 6 维逐条列证据（禁裸写"已过"）· 价格与最近一次 API 一致 · 反向风险在正文 · 未触内容红线 · 当日频次未超上限 · 配图方案与首评草稿齐。
+**硬性项**：以 tweet-composer §9 的 [阻塞] 项为准，本文件不另列。
 
 ### Stage 4：终稿输出
 正文 + 配图方案 + 首评草稿 + 建议时段，标注"📋 可直接复制发布"。
@@ -232,9 +219,9 @@ NOW_MS=$(( $(date +%s) * 1000 ))
 
 ## 7. 辅助流水线
 
-- **🔥 突发通道**（"突发：[事件]"）：trend-scout 突发模式 → topic-engine 快速出 P0 角度 → tweet-composer 单推 15 分钟内 → 检查点③ → 终稿。全程自动，只在终稿暂停。
+- **🔥 突发通道**（"突发：[事件]"）：trend-scout 突发模式 → topic-engine 快速出 P0 角度 → tweet-composer 单推 15 分钟内 → 检查点② → 终稿。全程自动，只在终稿暂停。
 - **💬 互动管理**（"互动规划"）：engagement —— Outbound（去别人推文下抢评论位）+ Inbound（自家评论区分级回复）。
-- **📊 定期复盘**（"这周数据怎么样"）：performance-review（数据 + 爆款入素材库）→ 优化建议回流 topic-engine / tweet-composer；竞对侧走 competitor-watch。
+- **📊 定期复盘**（"这周数据怎么样"）：performance-review（数据 + 爆款入素材库）→ 优化建议回流 topic-engine / tweet-composer；"竞对在发什么" 也走 performance-review，只跑 Step 0。
 
 ## 8. 发布后 SOP + 流水线 KPI
 
@@ -245,8 +232,9 @@ NOW_MS=$(( $(date +%s) * 1000 ))
 ## 9. 指令路由
 
 - "跑一轮" / "跑一遍热点" → 全链：trend-scout（首扫）→ topic-engine → tweet-composer
-- "刷新一下" / "扫一下热点" / "深度扫描" / "热点不够" → trend-scout 对应模式 → topic-engine
-- "今天发什么" → trend-scout → topic-engine（停在检查点②）；"突发：[事件]" → 突发通道（§7）
+- "扫一下热点" / "刷新一下" / "深度扫描" → 只跑 trend-scout（当日没扫过走首扫，扫过走刷新），出完简报就停，不接着选题
+- "热点不够" → trend-scout 刷新 → topic-engine
+- "今天发什么" → trend-scout → topic-engine（停在检查点①）；"突发：[事件]" → 突发通道（§7）
 - "帮我写推文：[角度]" / "把这篇拆成 Thread" → 路由到 tweet-composer（⚠️ **路由不等于免检**，能不能真跳掉选题看 §1 跳节点权限表）
 
 其余单 Skill 触发词见 README 功能表。

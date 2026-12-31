@@ -29,7 +29,7 @@ tools: WebSearch, WebFetch, Bash
 - FRED 指标带 `categories=["macro"]`；行情带 `asset_type="tradfi"`。
 - 黄金必须用 `GCUSD`（`GOLD` 会取到 Gold.com 这只美股）。
 - 如果客户端不接受数组入参（报 `-32602`），FRED 指标可退回 `query="<series_id>"` 单个直查；`*USD` 商品代码没有可用的 query 串写法，只能标"数据不可用"。
-- 黄金看盘常在亚洲时段跑：美股时段的行情返回的是上一个常规收盘。有 `_quote_session` 字段就按它判；没有这个字段时分两类看 `as_of`：`^VIX` 不在美东 9:30–16:00 内标"最近收盘"；外汇、商品（`GCUSD` / `SIUSD` / `DXUSD` / `USDJPY`）近 24 小时交易，不套美股时段，`as_of` 距调用时刻 1 小时内就按实时报价用，超过才标"最近报价"并写出 `as_of`（2026-10-08 实测这四个品种的 `as_of` 比调用时刻晚 5~20 分钟）。周末的外汇报价开高低收相同属于陈旧报价，标"周末报价"。
+- 黄金看盘常在亚洲时段跑：美股时段的行情返回的是上一个常规收盘。有 `_quote_session` 字段就按它判；没有这个字段时分两类看 `as_of`：`^VIX` 不在美东 9:30–16:00 内、且 `as_of` 就是上一个收盘的标"最近收盘"，晚于上一个收盘的写"截至 HH:MM"（`as_of` 是 UTC，先换算）；外汇、商品（`GCUSD` / `SIUSD` / `DXUSD` / `USDJPY`）近 24 小时交易，不套美股时段，`as_of` 距调用时刻 1 小时内就按实时报价用，超过才标"最近报价"并写出 `as_of`（2026-10-08 实测这四个品种的 `as_of` 比调用时刻晚 5~20 分钟）。周末的外汇报价开高低收相同属于陈旧报价，标"周末报价"。
 
 ## 数据源
 
@@ -128,9 +128,7 @@ tools: WebSearch, WebFetch, Bash
 最终分数四舍五入取整后再对照区间（例如 39.25 → 39 → 偏空；区间表只有整数，不取整会落进 39 与 40 之间的空档）
 ```
 
-层得分里的"指标得分"和综合分一样，用**保鲜期折算后**的得分（⑧⑩⑪），这样四层得分 × 层权重加起来正好等于综合分。不要拿原始得分算层得分：2026-10-08 实跑 ⑧⑩ 都是 +1 且都折半，按折算后算第三层 +0.3（→），按原始得分算 +0.6（↑），矛盾度会从"低"变成"中"。
-
-用脚本算时，权重按整数百分点代入（例如第二层 (−12 − 8 + 5) ÷ 30），或先把层得分保留 4 位小数再判方向：2026-10-08 实测第二层正好是 −0.5，浮点直算得 −0.5000000000000001，会被误判成 ↓。得分是整数、权重是整数百分点，层得分正好落在 ±0.5 并不罕见。
+层得分用**保鲜期折算后**的指标得分（⑧⑩⑪），不用原始得分；方向按未取整的层得分判断，正好 ±0.5 判 →。
 
 矛盾度只看前三层：
 
@@ -177,9 +175,59 @@ SGE 上海金收盘价对 LBMA 的溢价               # ⑩
 
 每次 `metrics` 调用后核对 `meta.warnings` 是否有丢项、`results` 里是否每个请求的标的都有数据。
 
-### 第二步至第五步
+### 第二步：逐指标打分
 
-逐指标对照阈值表打分（记录原始数值、数据日期、落在哪一档）→ 套公式算综合分（缺失指标按 0 分计、权重不转移）→ 算层方向和矛盾度 → 一段话综合判读。卡片上的"主要支撑 / 拖累"按加权贡献（保鲜期折算后的得分 × 权重）排序，不按原始得分——原始得分 −1 的指标常有四五个并列。
+对照阈值表打分，记录原始数值、数据日期、落在哪一档。
+
+### 第三步：跑脚本算分
+
+把下面脚本开头三项填好再跑，**总分、各层得分和方向、矛盾度、支撑 / 拖累照它的输出写，不要心算**（心算在这两份看盘上都算错过）。填的是**折半前**的原始得分，折半和封顶由脚本做。
+
+```python
+# ↓↓ 跑之前只改这三项，下面不动
+TODAY = "YYYY-MM-DD"
+S = {"①": None, "②": None, "③": None, "④": None, "⑤": None, "⑥": None, "⑦": None, "⑧": None, "⑨": None, "⑩": None, "⑪": None, "⑫": None}   # 逐指标原始得分；取不到写 None
+DATE = {"⑧": "", "⑩": "", "⑪": ""}   # ⑧ WGC 季报发布日；⑩ 溢价的数据日期；⑪ 核心 CPI、核心 PCE 里较早那次的发布日
+# ↑↑
+from fractions import Fraction as F
+from datetime import date
+W = {"实际利率": {"①": 15, "②": 10, "③": 16}, "美元/避险": {"④": 12, "⑤": 5, "⑥": 8, "⑦": 5}, "黄金原生": {"⑧": 6, "⑨": 8, "⑩": 5}, "经济脉冲": {"⑪": 5, "⑫": 5}}
+KEEP = {"⑧": 60, "⑩": 5, "⑪": 21}   # 超过几天折半
+eff, note = {}, []
+if set(S) != {k for v in W.values() for k in v}: raise SystemExit("指标没填全或多填了")
+for k, v in S.items():
+    if v is None: note.append(f"{k} 数据不可用，按 0 计"); eff[k] = F(0); continue
+    if v not in (-2, -1, 0, 1, 2): raise SystemExit(f"{k} 得分只能是 -2~2 的整数")
+    eff[k] = F(v)
+for k, n in KEEP.items():
+    if S[k] is None: continue
+    if not DATE.get(k): raise SystemExit(f"{k} 要填日期")
+    d = (date.fromisoformat(TODAY) - date.fromisoformat(DATE[k])).days
+    if d > n: eff[k] /= 2; note.append(f"{k} 已 {d} 天，过保鲜期折半")
+name = {k: L for L, v in W.items() for k in v}; w = {k: x for v in W.values() for k, x in v.items()}
+tot = 50 + sum(eff[k] * w[k] for k in w) / 4; score = int(tot + F(1, 2))
+band = next(t for lo, t in ((80, "强烈利多"), (65, "偏多"), (50, "中性偏多"), (40, "中性偏空"), (25, "偏空"), (0, "强烈利空")) if score >= lo)
+lay = {L: sum(eff[k] * x for k, x in v.items()) / sum(v.values()) for L, v in W.items()}
+arrow = {L: "↑" if x > F(1, 2) else "↓" if x < -F(1, 2) else "→" for L, x in lay.items()}
+a, b, c = list(arrow.values())[:3]
+con = "低" if not {"↑", "↓"} <= {a, b, c} else "高" if a != "→" and b == c != a and b != "→" else "中"
+print(f"{score}/100 · {band}（未取整 {float(tot):.2f}）｜矛盾度 {con}")
+for L, x in lay.items(): print(f"  {L}（{sum(W[L].values())}%） {arrow[L]} {float(x):+.1f}  " + " ".join(f"{k}{float(eff[k]):+g}" for k in W[L]))
+for L, v in W.items():
+    hi, lo = [k for k in v if S[k] == 2], [k for k in v if S[k] == -2]
+    if hi and lo: print(f"  层内分歧（{L}）：{'、'.join(hi)} vs {'、'.join(lo)}")
+r = sorted(((eff[k] * w[k] / 4, k) for k in w), key=lambda z: z[0])
+print("支撑：" + "、".join(f"{k} {float(x):+.2f}分" for x, k in r[::-1][:3] if x > 0) + "｜拖累：" + "、".join(f"{k} {float(x):+.2f}分" for x, k in r[:3] if x < 0))
+miss = sum(v is None for v in S.values())
+if miss >= 3: note.append(f"缺 {miss} 项：标「数据覆盖不足，可靠性降低」")
+print("备注：" + ("；".join(note) or "无"))
+```
+
+不能跑脚本时按上一节的公式手算，明细里注明「手算」。
+
+### 第四步：综合判读
+
+一段话：核心驱动是什么、矛盾在哪、接下来哪个变量最可能改变评分。
 
 ---
 

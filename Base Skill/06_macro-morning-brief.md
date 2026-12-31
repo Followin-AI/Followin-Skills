@@ -96,9 +96,7 @@ args: watchlist
 
 三张榜（涨幅 / 跌幅 / 活跃）的行**只有** symbol / name / price / change / changesPercentage 五个数据字段（另有 `provenance`），没有市值也没有交易所；默认每张 30~40 行（剔掉 $1 以下后不补位，N-138），以小盘股为主。**榜单覆盖有限：跌幅不够极端的大盘股不会上榜**（N-138），所以这一节只能叫"榜单内可见的大市值异动"。
 
-1. **先按名称剔基金类产品（含杠杆 / 反向）**：`name` 匹配 `(?i)\bETFs?\b|\bETNs?\b|ProShares|Direxion|Leverage Shares|GraniteShares|Tradr|Defiance|T-Rex|MicroSectors|iPath|SPDR|iShares|Vanguard|Invesco (QQQ|DB)|Grayscale|Teucrium|\b(Bitcoin|Ether(eum)?|Crypto|Gold|Silver|Platinum|Palladium|Oil|Gas|Gasoline|Agriculture|Commodity|Index) (Funds?|Trust|Shares)\b` 即剔（不区分大小写，与 c1 同一份名单）。后半段的发行商名和"商品 + Fund / Trust / Shares"用来接住名字里不带 ETF 的产品——TQQQ 叫 ProShares UltraPro QQQ，RWM 叫 ProShares - Short Russell2000，QQQ 叫 Invesco QQQ Trust。**不要把 `Ultra|Leverag|\d+X|Bull|Bear|Daily|Short|Inverse|Target` 单独当剔除条件**：单独命中会误杀 Target Corp（TGT）、Ultra Clean（UCTT）、Daily Journal 这类正常公司；也不要放宽成 `Invesco`（误杀 Invesco Ltd 本身）或 `Fund|Trust`（误杀 Northern Trust 和名字带 Trust 的 REIT）。（10-08 三张榜里的 20 只基金类产品，这份名单全部剔中。）
-   - **同时剔疑似合股的假涨幅**：`changesPercentage ≥ 200` 的行直接剔（等价于前收 < 现价 / 3，榜单行就能判，免得假涨幅占掉补市值名额）。这类假涨幅现价可以在 $3 以上，按股价挡不住（N-111）。
-   - **同时剔 SPAC 单位 / 权证 / 权利证**（口径同 c1 / 03，2026-10-09 用户定）：代码为 5 个字母且以 `U` / `W` / `R` 结尾，**并且**名称含 `Acquisition Corp` / `Merger Corp` / `Right` / `Unit` / `Warrant` 的剔掉。两个条件要同时满足：名称含 `Acquisition Corp` 但代码不符合的是 SPAC 普通股，留到第 4 步按 SPAC 标记。（如 CCAQU、ALISU，不剔会白占补市值名额。）
+1. **先按本节末尾的"榜单过滤口径"剔**基金、SPAC 单位、合股假涨幅。
    - **不按股价剔除**（N-9）：低价股在第 2 步按股价排序时自然排在后面，不单独剔，免得误杀 GRAB 这类低价大盘股。
 2. **挑候选**（跟 c1，2026-10-09 用户定）：三张榜预筛后合并去重，**先只留 `|changesPercentage| ≥ 3` 的行**（活跃榜里涨跌 1% 的高价股不该占名额），**再按 `price` 从高到低取前 20 只**补市值；排第 21 名起的没补到，在数据缺口里写"榜单候选 N 只、按股价取前 20 补市值，未补：……"（排在 20 名外的也可能过 5 亿美元，如 GFUZ 约 6.9 亿、+13.7%）。
 3. **补市值和交易所**，每批 5 个、最多 4 批，一轮并行发完：
@@ -106,13 +104,25 @@ args: watchlist
    metrics(keywords=[<T1>…<T5>], query="行情", asset_type="tradfi")
    ```
    快照行带 `marketCap` 和 `exchange`。涨跌幅沿用榜单行的 `changesPercentage`（**快照的 `change` 是美元变动量，不是百分比**，N-47）。
-4. **终筛**：先剔补快照后才看得出的合股 / 拆股——快照 `dayLow < price/3`（或第 1 步漏掉的 `previousClose < price/3`）的直接剔（如 SCNX，N-111）。再留 `marketCap > 5 亿美元` 且 `exchange` 属于 NYSE / NASDAQ / AMEX 的行。`marketCap` 小于 100 万美元的是异常值（N-160），按缺失处理、写进数据缺口，不要当成小盘股悄悄剔掉。名称含 `Acquisition Corp` / `Merger Corp` 的 SPAC 普通股（借壳空壳公司）保留但在输出里标"SPAC"——它们的暴涨通常来自合并消息，不代表行业动向。
+4. **终筛**：剔掉补快照后才看得出的合股，再留 `marketCap > 5 亿美元` 且 `exchange` 属于 NYSE / NASDAQ / AMEX 的行；SPAC 普通股标"SPAC"——暴涨通常来自合并消息，不代表行业动向。
    - **疑似收购单列**（口径同 03，2026-10-09 用户定）：涨幅 > 20%、过了市值闸，且同时满足 ① 快照的 `(dayHigh − dayLow) ÷ price < 0.5%`（股价被钉在收购价下方；用补市值那次快照的字段，**不用下面日线的 `high` / `low`**——两者不一致，在 0.5% 闸附近换数据源会翻判，N-179④）② 成交倍数 ≥ 10。成交倍数要近一个月日均成交量，对这类票补一次日线（每批 ≤5 个）：
      ```
      metrics(keywords=[<T1>…<T5>], query="历史走势", asset_type="tradfi", time_range="1m", limit=25)
      ```
      日均**去掉当天那一行**（盘中那一行是开盘至今的累计量，N-158）。收盘后跑：成交倍数 = 快照 `volume` ÷ 近一月日均；盘中跑按已开盘时长折算：成交倍数 = 快照 `volume` ÷（近一月日均 × 已开盘分钟数 ÷ 390），已开盘分钟数从美东 9:30 算到快照的 `as_of`。命中的**不进"涨幅居前"**，放进输出里的"🤝 疑似收购"一节，写"疑似收购要约，待核实"。（例：PCRX +44%，振幅 0.17%，按已开盘 99 分钟折算成交约为近一月日均的 120 倍，两条都过。）
 5. **watchlist**（如果传了）每批 ≤5 个取快照；涨跌幅自己算 `change ÷ previousClose × 100`。对涨跌超过 2% 的每只，补一次 `news(query="<公司英文名>", sources=["media"], time_range="1d", limit=3, sort_by="relevance")` 找原因——只在两路宏观新闻里找会把大涨大跌的票误标成"无新闻"（如 10-03 TSLA、MU，10-08 PEP）。这一路返回的多是前一天的稿子或荐股稿时，写"未见当日直接原因"，不要拿旧稿凑原因（`1d` 从调用时刻往回滚 24 小时，会带回前一天的稿，N-175④）。
+
+<!-- 母本:榜单过滤 -->
+**榜单过滤口径**（三张榜的行没有市值和交易所，仙股、基金、空壳很多）
+
+- **基金类**：`name` 不分大小写匹配下面这条就剔。
+  `\bETFs?\b|\bETNs?\b|ProShares|Direxion|Leverage Shares|GraniteShares|Tradr|Defiance|T-Rex|MicroSectors|iPath|SPDR|iShares|Vanguard|Invesco (QQQ|DB)|Grayscale|Teucrium|\b(Bitcoin|Ether(eum)?|Crypto|Gold|Silver|Platinum|Palladium|Oil|Gas|Gasoline|Agriculture|Commodity|Index) (Funds?|Trust|Shares)\b`
+  不要另加 `Ultra` / `Bull` / `Short` / `Daily` / `Target` 这类词，也不要放宽成 `Invesco` 或 `Fund|Trust`：会误杀 TGT、UCTT、Northern Trust 和各种 REIT。
+- **SPAC 单位 / 权证 / 权利证**：代码 5 个字母、以 `U` / `W` / `R` 结尾，**并且**名称含 `Acquisition Corp` / `Merger Corp` / `Right` / `Unit` / `Warrant`，剔。只有名称符合的是 SPAC 普通股，留下并标"SPAC"。
+- **合股造成的假涨幅**：`changesPercentage ≥ 200` 直接剔；补到快照后 `previousClose` 或 `dayLow` 小于 `price` 的三分之一也剔（N-111）。剔掉的写进数据缺口。
+- **补市值后逐个对 `symbol`**：代码会被静默换成别的公司（实测 `ANTA` 返回的是港股安踏），对不上或没返回的按"取不到市值"处理。`marketCap` 小于 100 万美元是异常值，也按取不到处理（N-160）。
+- **榜单不全**：每张最多约 30 行，跌得不够极端的大盘股不会上榜（N-138），只能写"榜内可见"，不能写"今日最大跌幅"。
+<!-- /母本:榜单过滤 -->
 
 ### Step 3: 分析与聚合
 

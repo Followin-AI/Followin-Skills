@@ -27,7 +27,7 @@ ER 没有普适的"优秀线"。不同领域、不同粉丝量级差一个数量
 ```
 twitter(action="user_info", user_name="你的账号")          → results[0].id 就是你的 user_id（存进 config 缓存，id 不变）
 twitter(action="user_tweets", user_id="<id>", include_replies=true)
-→ 取 meta.filters_applied.next_cursor 续调，直到最老一条 created_at 早于窗口起点
+→ 取 meta.filters_applied.next_cursor 续调，直到该页最后一条普通推早于窗口起点（置顶 is_pinned、自己串里带出来的旧推不算）
 → 只留同时有 text 和 author、且 author.id == 你的 id 的记录
 ```
 
@@ -59,7 +59,7 @@ twitter(action="user_tweets", user_id="<id>", include_replies=true)
 对 reply 堆判「指向自己 vs 指向别人」：
 
 - **自身 user_id** 就是 §1 `user_info` 拿到的 id（每条推的 `author.id` 也是它）。
-- `user_tweets` 不带被回复人是谁：把 reply 堆的 id 每 20 个一批丢给 `twitter(action="tweets_by_ids", tweet_ids="id1,…")`，读返回里的 **`in_reply_to_screen_name`**（只有这个 action 带）。每批 1 次额度。
+- 先看 `user_tweets` 返回的 `in_reply_to_tweet.author`，有就直接用；没有的才把 reply 的 id 每 20 个一批丢给 `twitter(action="tweets_by_ids", tweet_ids="id1,…")`，读返回里的 **`in_reply_to_screen_name`**（只有这个 action 带）。每批 1 次额度。
 - **对内 / 对外看线程根推是谁的**：`conversation_id` 就是根推 id。根推在你本窗口的推文里 → 对内；不在 → 把这些 `conversation_id` 每 20 个一批丢给 `tweets_by_ids`，根推 `author.id` 是你 → 对内，否则对外。
 - **对内再分两类**：`in_reply_to_screen_name` 是别人 = **A 类**（在自己推下回别人的评论，算有效互动）；是你自己 = **B 类**（自评促推、自己串推，不算）。只看 `in_reply_to_screen_name` 不看根推会把 A 类错分进对外。
 - **对外**：根推作者不是你。
@@ -82,7 +82,7 @@ twitter(action="user_info", user_name="你的账号")
 路径钉死成 `$STATE_DIR/followers-weekly.json`（`STATE_DIR` 取自 `config.md`）。
 写「如 ⋯」这类示例路径会让每次运行落到不同地方，而自检 ⑫ 要按这个文件核数。
 
-报告里的周净增必须等于该文件最后两条之差。断档几周而无人察觉是常见事故，所以要**当场回读**。
+报告里的周净增必须等于该文件最后两条之差；首次运行只有一条，写 n/a（下次起算）。断档几周而无人察觉是常见事故，所以要**当场回读**。
 
 > 🔴 **算差之前先核对这两条快照的间隔天数。** 「最后两条之差」只校验算术，不校验区间：
 > 一周跑两次 → 最后两条相隔 3 天，算出来的"周净增"实际是 3 天净增；
@@ -104,7 +104,7 @@ API 拿不到折叠区，精确 spam 比例测不出来。可用的间接证据�
 
 同样的 `user_tweets` + 分页，只取窗口内**非 reply（`in_reply_to_status_id` 为空）且非转推**（转推判据见 §1：首选 `retweeted_tweet` 非空，回退 `text` 前缀）的原创推，
 算日均发推数 / 中位 views / max views。**对标账号这一步比自家更要紧**——搬运型账号的首页可能大半是转推，
-不剔就等于拿别人的数据当同行基线。**走 Agent 子进程 + jq 汇总**，原始 payload 别进主上下文。高频号（单日 ≥10 推）翻页够不到窗口起点：先多翻几页，再试 `search` + `from:账号`（返回后按 `created_at` 裁窗口；12-20 起时常报 502，N-89，失败不重试），仍不够就标「只覆盖到 X 日」；周发帖量用 `user_info` 的 `tweets_count` 两次快照之差估（含回复和转推，注明口径）。
+不剔就等于拿别人的数据当同行基线。**翻页走 Agent 子进程**，汇总方式见 SKILL.md Step 0「采集口径」。高频号（单日 ≥10 推）翻页够不到窗口起点：先多翻几页，再试 `search` + `from:账号`（返回后按 `created_at` 裁窗口；12-20 起时常报 502，N-89，失败不重试），仍不够就标「只覆盖到 X 日」；周发帖量用 `user_info` 的 `tweets_count` 两次快照之差估（含回复和转推，注明口径）。
 
 ---
 

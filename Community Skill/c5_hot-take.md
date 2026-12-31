@@ -15,7 +15,7 @@ args: topic_or_ticker(可选，点名则跳过扫描)
 
 ## 1. 第一步 · 扫描（热点扫描菜单）
 
-### 1.1 调用序列（≈2 点）
+### 1.1 调用序列（≈1 点）
 
 调用序列：
 
@@ -24,7 +24,7 @@ args: topic_or_ticker(可选，点名则跳过扫描)
 | 1 | `news(空 query, asset_type="tradfi", time_range="24h")` 趋势榜（hot 排序，实测 sort_by_effective="hot"） | 0（4h 窗口不可用，见下） |
 | 1b | 对每条候选 `news(query="<核心名词1> <核心名词2>", time_range="24h", sort_by="relevance", verbosity="concise")`（搜索模式，**不传 asset_type**，见第 2 节步骤 3；**必须按 relevance 排**，理由见下方调用示例），用返回行的 `source_url` 域名数判断"多源"、用最早确认报道的 `published_ts` 判断是否在时效窗口内（上一个美股常规收盘之后，见第 4 节 age gate）；`time_range` 要盖住上一个常规收盘，按距它的小时数取：不足 24 小时用 `24h`，不足 72 小时用 `72h`，不足 96 小时用 `96h`，再长（如半日市接长周末）用 `120h`（步骤 1 同此） | 0 |
 | 1c | 菜单候选 ≤5 只批量 `metrics(keywords=["<T1>",…], query="行情", categories=["market"], asset_type="tradfi")` 取菜单里写的涨跌幅；不调则菜单不写涨跌幅 | 1 |
-| 2 | `signal(categories=["kol_call"], query="consensus", asset_type="tradfi", time_range="24h")` 喊单热度佐证 | 1 |
+| 2 | `signal(categories=["kol_call"], query="consensus", asset_type="tradfi", time_range="24h")` **只在 1b 核完后可列候选不足 2 条时才调**，从 `top_calls` 补 1 条 | 0（按需 1） |
 
 步骤 1 不能短于 24h：2026-07-22 实测 4h 返回 0 篇（`meta.warnings` 报 `asset_type_filter_emptied`，候选池太小被 tradfi 过滤器清空）。24h / 72h / 96h 也返回空（同一个 `asset_type_filter_emptied`）时，去掉 `time_range` 再取一次（N-146），时效照旧靠步骤 1b 判；去掉窗口仍为空，才算本次没有趋势候选。时效窗口起点是上一个美股常规收盘（第 4 节 age gate），跨周末 / 休市时 24h 盖不住，步骤 1 与 1b 一起按距上一个常规收盘的小时数放宽到 72h / 96h / 120h（见上表 1b）。**不要照搬 c1 第 2 节的台北日期口径**：c1 只在台北工作日早晨跑，c5 随时触发——台北周六晚上、周日跑时距周五收盘已超过 24 小时，按 c1 口径（只有台北周一才放宽）会取 24h、盖不住收盘。这与 N-10（`metrics()` 历史查询的 `time_range` 小于 1 天时返回空、照扣额度）是两回事，不要混为一谈。
 
@@ -58,7 +58,7 @@ args: topic_or_ticker(可选，点名则跳过扫描)
    # 菜单候选 ≤5 只一批；涨跌幅自算 change ÷ previousClose × 100，盘前/盘后写法见第 2 节步骤 4
 
 2. signal(categories=["kol_call"], query="consensus", asset_type="tradfi", time_range="24h")
-   # 喊单聚合（总帖数 / 多空比 / top_calls），1 额度；此处只用喊单热度佐证扫描菜单排序，不做温度计钻取
+   # 按需：可列候选（🔥 + 📌）已有 2 条就不调。喊单聚合（总帖数 / 多空比 / top_calls），1 额度；只用来补候选，不做温度计钻取
 ```
 
 ### 1.2 输出格式：热点扫描菜单（T-3，逐字收录）
@@ -78,7 +78,7 @@ args: topic_or_ticker(可选，点名则跳过扫描)
 
 排版规则同全 bundle：纯文字＋emoji，不套 markdown 加粗/标题/表格，层级靠 emoji ＋ 空行 ＋「｜」（S-9 镜像）。运营回复编号即触发第 2 节成稿；也可以跳过菜单直接说"就 NBIS 出一篇"，效果等同选中对应候选。
 
-菜单里的涨跌幅只能来自步骤 1c 的返回值（铁律 2），没跑 1c 就不写涨跌幅。候选不足 2 条时，可从步骤 2 的 `top_calls` 补 1 条（仅能标 📌）；没有任何一条够得上 🔥 时，菜单首行写「今日平靜，暫無建議速報事件」（铁律 3），不硬凑。
+菜单里的涨跌幅只能来自步骤 1c 的返回值（铁律 2），没跑 1c 就不写涨跌幅。可列候选不足 2 条时才调步骤 2，从 `top_calls` 补 1 条（仅能标 📌）；没有任何一条够得上 🔥 时，菜单首行写「今日平靜，暫無建議速報事件」（铁律 3），不硬凑。
 
 **菜单末尾的内部备注（2026-10-08 用户拍板，T-3 样例不含这一行）**：每次扫描在「（回覆編號出稿…）」之后另起一行，列出因过时效被挡掉的候选，供运营决定要不要否决。只给运营看，**不进对外贴文**，不计入菜单条数。格式固定：
 
@@ -111,13 +111,11 @@ args: topic_or_ticker(可选，点名则跳过扫描)
 |---|---|---|
 | 3 | `news(query="<核心名词×2>", time_range=<同步骤 1b 的取法>)` 补事件细节与推特层原文（**不传 asset_type**） | 0（实测） |
 | 4 | 受影响标的 ≤5 一批 `metrics(keywords=["<T1>","<T2>",…], query="行情", categories=["market"], asset_type="tradfi")` 实时快照（含盘前盘后价） | 1 |
-| 5 | （可选，重大事件；并购 / 临床数据类事件跳过）`signal(keywords=["<TICKER>"], categories=["kol_call"], asset_type="tradfi", limit=50, verbosity="concise")` 或研报钻取，二选一加一层深度；要写内部人时另按 c4 第 1 节步骤 2a / 2b 单独取 | 1（内部人另计，每次 1） |
+| 5 | （可选，重大事件；并购 / 临床数据类事件跳过）`signal(keywords=["<TICKER>"], categories=["kol_call"], asset_type="tradfi", limit=50, verbosity="concise")` 或研报钻取，二选一加一层深度；要写内部人就在 `categories` 里加 `insider_trading`，读法见 c4 第 1 节「内部人口径」 | 1 |
 
 若触发时带 args `topic_or_ticker` 或从菜单选中编号，第 3 步的"核心名词×2"直接取自选中话题/标的名，跳过第 1 节的步骤 1、1b、1c、2（从菜单选中时，1b / 1c 的返回可直接复用）。
 
-调用形态同第 1 节（本序列同样全程适用）：
-
-> **调用形态（2026-10-01 实测）**：入参分工是 **`keywords` 数组放标的、`query` 放意图词、`categories` 指定类别**。`signal` 必须显式传 `categories`。每次调用最多 5 个 keywords，超出或解析不了的项写在 `meta.warnings`（`keyword_count_over_max` / `kw_not_canonical`），**调用后读一遍**，缺的分批补。单批并行 ≤4 路（SSE 红线）。客户端不接受数组入参（报 `-32602`）时，美股代码可退回 query 空格拼串（实测仍能解析），商品代码（`*USD`）没有可用的 query 串写法。另：Followin session 每 5-8 次调用可能短挂，重试 1 次即恢复，还不行让运营 `/mcp restart followin`。
+调用形态同第 1.1 节「调用形态铁律」。
 
 每步 query 主形态调用示例：
 
@@ -129,18 +127,27 @@ args: topic_or_ticker(可选，点名则跳过扫描)
 4. metrics(keywords=["<TICKER1>","<TICKER2>",…], query="行情", categories=["market"], asset_type="tradfi")
    # 受影响标的批量快照；每批 ≤5，超出的写在 meta.warnings（keyword_count_over_max），分批补跑
    # 一律加 categories=["market"]：只写 query="行情" 时是否附带基本面块不稳定（同 c1 调用形态铁律）
-   # 快照没有涨跌幅字段，自算 change ÷ previousClose × 100；非交易时段返回的是上一常规收盘，标「最近收盤」：有 _quote_session 按它判；没有（^VIX、商品、多数小盘股，N-157）看 as_of，不在美东 9:30–16:00 内都算最近收盘
-   # 盘中（美东 9:30–16:00）price 就是实时成交价，按 as_of 标「截至 美東 HH:MM」；2026-10-08 实测美东 10:10 取数，XOM / CVX / UAL / DAL / SPY 都没有 _quote_session，也都没有 extendedHoursQuote（盘中不返这个字段，不是缺失）
+   # 涨跌幅自算、价格写收盘还是实时，按下方「报价时点口径」
    # 盘前/盘后：extendedHoursQuote 只有 bid/ask（无成交价、无涨跌字段），用 (bid+ask)/2 对比 price（上一常规收盘）自算，标「盤前報價約」/「盤後報價約」
    # 该字段可能整个缺失（2026-10-05 实测事件主角 PTC 连续 3 次缺失，同批 ADSK / PCVX 有）——缺失时只写「最近收盤 X」＋「本次未取得盤前報價，媒體稱…，以開盤實際報價為準」，不引用新闻里的百分比当数字
    # 外国公司用主挂牌代码（如 keywords=["SU.PA"]），OTC ADR 只作补充：2026-10-05 实测 SBGSY 停在上周五 +3.65%，同时 SU.PA 当天 −9.9%，方向相反
    # 原油 / 黄金等商品只能走数组：keywords=["CLUSD","BZUSD","GCUSD"]（写进 query 串整批返空）
 
 5. signal(keywords=["<TICKER>"], categories=["kol_call"], asset_type="tradfi", limit=50, verbosity="concise")
-   # 可选，重大事件才加：喊单钻取（做法同 c4 步骤 2）；不带 time_range，kol_call 行按 symbol 自行筛、按 source_url 去重；不拉 institutional / trader_position（同 c4、c6）；内部人另走 c4 步骤 2a / 2b
+   # 可选，重大事件才加：喊单钻取（做法同 c4 步骤 2）；不带 time_range，kol_call 行按 symbol 自行筛、按 source_url 去重；不拉 institutional / trader_position（同 c4、c6）；要写内部人就在 categories 里加 insider_trading
    # 并购 / 临床数据类事件跳过：2026-10-05 实测并购标的 PTC 四类里喊单、实盘整类不返回，内部人只有豁免 / 代扣行和滞后的议员卖出，13F 停在上季末，白花 1 点
    # 或改走研报深度：metrics(keywords=["<TICKER>"], query="research reports", verbosity="detail", time_range="30d", asset_type="tradfi")（只取首页最新 10 张卡，1 额度；要写多机构目标价区间，按 c3 步骤 2 翻页，每页另计 1）
 ```
+
+<!-- 母本:报价时点 -->
+**报价时点口径**
+
+- 非交易时段，快照的 `price` 是**上一个常规收盘**，不是盘前盘后价，不能写成"现价"。
+- 判断看两步：有 `_quote_session:"regular_inactive"` → 最近收盘；没有这个字段（指数、外汇、小盘股，盘中连大盘股也常没有，N-157）→ 看 `as_of`（**UTC，先换成交易所当地时间**：`16:00Z` 是美东 11:00 或 12:00，不是收盘），落在**当天该交易所常规时段内**才算实时（美股美东 9:30–16:00，不含 16:00 整；港 / 日 / 韩 / 台按当地），其余一律最近收盘（`^VIX` 见下条）。
+- 写法：实时写"截至 HH:MM"，收盘写"MM/DD 收盘"。`^VIX` 夜里也在走，`as_of` 可能晚于其他指数（N-150）：晚于上一个收盘就写"截至 HH:MM"，不当成昨收。
+- 快照的 `change` 是**美元变动量**，涨跌幅自己算 `change ÷ previousClose`，而且它说的是 `price` 那一天的涨跌，不是盘后的。
+- 盘前盘后价只看 `extendedHoursQuote` 的买卖价（盘中不返回这个字段），没有时可以引新闻里的成交价并标"据 X·盘后"，不引新闻里的涨跌百分比；和常规收盘分开写。
+<!-- /母本:报价时点 -->
 
 ### 2.2 产出模板：速报体（300-500 字）
 
@@ -197,13 +204,22 @@ metrics(keywords=["<TICKER>"], query="财报 分析师评级", asset_type="tradf
 # 要盘后快照另调：metrics(keywords=["<TICKER>"], query="行情", categories=["market"], asset_type="tradfi")
 ```
 
-**字段名已换代（N-109）**：旧的 `beat_miss` / `latest_quarter` 两个 block 已不存在。超预期数据在 `fiscal_quarters[0].earnings_surprise`（`actual_eps` / `estimated_eps` / `eps_surprise_pct` / `actual_revenue` / `estimated_revenue` / `revenue_surprise_pct` / `report_date`），财报本身在 `fiscal_quarters[0].financial_statement`（`revenue` / `eps` / `netIncome` / `period_end`）。只返最新一季。两块可能分在 `fiscal_quarters` 的不同元素里，按字段找、别只读 `[0]`；`fiscal_period` 为 null 的那块要先核对 `report_date` 与 `period_end` 是否同一季，对不上不做比较（N-149）。≈1 点。
+<!-- 母本:财报口径 -->
+**财报数字口径**
 
-**财报当晚的数据时差（2026-07-23 实跑发现，2026-10-01 复测仍在，必读）**：财报公布当晚，`fiscal_quarters[0]` 可能还停在**上一季**，或者**只更新了一半**——实测 MU 9/30 盘后发财报，10/1 查到的 `fiscal_quarters[0]` 已有新一季的 `financial_statement`（营收 / EPS），但**整个 `earnings_surprise` 缺失**（没有预期值，算不出超预期幅度）。因此四句结构里的"本季实际 vs 预期"**当晚从第 2 节步骤 3 的 `news()` 返回里取**（媒体与公司披露原文，0 额度），或用市场级日历 `metrics(query="earnings calendar", asset_type="tradfi", date_from=<财报日>, date_to=<财报日>, limit=50)`（不传 `country`，N-22；同日按代码字母序、数字开头的外国代码在前，要用 `cursor` 翻到该公司代码所在位置，每页 1 额度，翻不到就只用 `news()`）里该公司那一行的 `epsActual` / `epsEstimated` / `revenueActual` / `revenueEstimated` 自算；写之前先核对 `earnings_surprise.report_date` 是不是本次财报日，不是就不能当本季数字用。
+- **按字段找最新一季，不默认 `fiscal_quarters[0]`**：`earnings_surprise`（实际对预期）和 `financial_statement`（营收、EPS）可能分在两个元素里。两块在同一元素且 `fiscal_period` 不为空才确定是同一季；分开的，对 `report_date` 和 `period_end`，对不上就不放在一起比（N-149）。
+- **两个 EPS 不是一回事**：`actual_eps` 是分析师口径（多为调整后），财报口径取 `epsDiluted`（GAAP 稀释），不取 `eps`。超预期用前者判并注明"调整后口径"；两者一正一负时必须写"本季 GAAP 为亏损"。
+- **-100% 是缺数据**：`actual_revenue` 为空时 `revenue_surprise_pct` 会显示 -100，按缺失处理。
+- **刚发的那一两天数据可能没更新**，命中任一条就当没更新，不拿上一季顶替：`earnings_surprise` 整块没有；`next_earnings_estimate.date` 已到或已过、且不等于 `report_date`；`next_earnings_estimate.date` 比 `report_date` 晚 150 天以上（跳季了，N-163）。没更新时按本文写明的回退顺序取；没写顺序就从 `news()` 取媒体或公司原文的实际值和预期值，标来源。
+- `next_earnings_estimate.date` 是预估日，距上次 `report_date` 超过 120 天的标"日期待核"。
+- 返回里只有最新一季有"实际对预期"，推不出"连续几季超预期"；最近 4 季里没有去年同期，算不出同比。
+<!-- /母本:财报口径 -->
+
+**财报当晚**：四句结构里的"本季实际 vs 预期"从第 2 节步骤 3 的 `news()` 返回里取（媒体与公司披露原文，0 额度）。也可以查市场级日历里该公司那一行的 `epsActual` / `epsEstimated` / `revenueActual` / `revenueEstimated` 自算：`metrics(query="earnings calendar", asset_type="tradfi", date_from=<财报日>, date_to=<财报日>, limit=50)`，不传 `country`；同日按代码字母序排，要翻页，每页 1 额度，翻不到就只用新闻。
 
 速读贴固定四句结构，逐条展开：
 
-1. **营收/EPS**：本季实际营收与每股盈余，对比市场预期，写出具体数字（不能只写"超预期"三个字，必须是"实际 X vs 预期 Y"这种可回溯的数字对比，价格与财务数字只能引用本次调用返回值，呼应 S-7 铁律 2）；当晚数据源见上方"财报当晚的数据时差"——取 `news()` 返回的媒体/披露原文，不取未更新的 `earnings_surprise`。另：**EPS 若含一次性项目必须点破**（实测 GOOGL Q2 每股获利 9.11 美元 vs 预期 2.89 美元，但其中约 990 亿美元来自一次性项目，直接写"超预期 3 倍"会严重误导新手）——凡实际 EPS 与预期偏离幅度异常（>50%），先在 news 层确认是否有一次性损益，再决定怎么写。
+1. **营收/EPS**：本季实际营收与每股盈余，对比市场预期，写出具体数字（不能只写"超预期"三个字，必须是"实际 X vs 预期 Y"这种可回溯的数字对比，价格与财务数字只能引用本次调用返回值，呼应 S-7 铁律 2）；当晚数据源见上方"财报当晚"——取 `news()` 返回的媒体/披露原文，不取未更新的 `earnings_surprise`。另：**EPS 若含一次性项目必须点破**（实测 GOOGL Q2 每股获利 9.11 美元 vs 预期 2.89 美元，但其中约 990 亿美元来自一次性项目，直接写"超预期 3 倍"会严重误导新手）——凡实际 EPS 与预期偏离幅度异常（>50%），先在 news 层确认是否有一次性损益，再决定怎么写。
 2. **指引**：管理层对下一季或全年营收/获利的预测怎么说——上调、维持还是下调。
 3. **盘后反应**：财报公布后股价的实际反应，必须是本次调用返回的快照数据，按财报公布的实际时段标注「盤中」或「盤後」。
 4. **下一个观察点**：一个可验证的前瞻点，比如下一季财报会不会延续这次的指引基调。

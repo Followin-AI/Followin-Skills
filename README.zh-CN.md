@@ -20,12 +20,12 @@
 | **[`Premarket Tracker/`](./Premarket%20Tracker/)** | 1 个独立 Skill | 美股盘前自选追踪——按自选股、持仓和时区创建周期报告或即时盘前分析 |
 | **[`Crypto Watchlist Tracker/`](./Crypto%20Watchlist%20Tracker/)** | 1 个独立 Skill | 币圈自选每日跟踪——每天 09:00/21:00 更新事件、行情技术面、KOL 与交易员仓位 |
 | **[`Feed Manager/`](./Feed%20Manager/)** | 1 个 Skill | **读你自己关注的那些股票账号，让你不再刷完就忘。**每天把他们的推文变成一份简报，再按标的和板块归进累积笔记——"三周前谁在 $85 说的多"五秒能查到。你报的每笔交易自动记一条决策日志，带到期回顾提醒。三道检查防静默遗漏：有账号没拉、有推文没拉全、拉到了却没写进文件。**没有出处的数字一律不写**（含[目录 README](./Feed%20Manager/)）|
-| **[`Research Reader/`](./Research%20Reader/)** | 5 个 Skill | 研报投研台——r0 覆盖雷达（不点名标的的发现腿：这周卖方在写谁）+ r1-r4 单标的深读：能不能信 / 信到什么程度 / 接下来盯哪天 / 还有谁被卷进来（含[目录 README](./Research%20Reader/) 与[产出样张](./docs/研报投研台样张.md)）|
+| **[`Research Reader/`](./Research%20Reader/)** | 2 个 Skill | 研报投研台——r0 覆盖雷达（不点名标的：这周卖方在写谁）+ research-desk 单标的深读：能不能信 / 信到什么程度 / 接下来盯哪天 / 还有谁被卷进来（含[目录 README](./Research%20Reader/) 与[产出样张](./docs/研报投研台样张.md)）|
 | **[`Trader Diligence/`](./Trader%20Diligence/)** | 1 个 Skill | 实盘尽调台——谁在用真钱做这只票、他值不值得跟。六道闸拦住最会骗人的字段（幽灵仓/马甲/净方向/胜率/盈亏比/无价敞口），不算收益（含[目录 README](./Trader%20Diligence/)）|
-| **[`Twitter Workflow/`](./Twitter%20Workflow/)** | 7 个 Skill | 推特日运营——加密/宏观/美股内容账号的「扫热点→选题→写稿→互动→复盘」流水线，MCP 实时驱动，发布永远人工确认（含[目录 README](./Twitter%20Workflow/)）|
+| **[`Twitter Workflow/`](./Twitter%20Workflow/)** | 6 个 Skill | 推特日运营——加密/宏观/美股内容账号的「扫热点→选题→写稿→互动→复盘」流水线，MCP 实时驱动，发布永远人工确认（含[目录 README](./Twitter%20Workflow/)）|
 | **[`references/`](./references/)** | 4 个文件 | 共享单一事实源：官方路由 primer、MCP 现行用法与已知问题、Agent 人设、贴文风格 |
 
-全部为纯 Markdown，无构建步骤，除 MCP 服务器外无任何运行时依赖。
+全部为纯 Markdown，无构建步骤。少数 Skill 附带或内嵌只用标准库的 Python 3 小脚本来算数；客户端跑不了代码时，多数写有手做步骤。
 
 ---
 
@@ -72,7 +72,10 @@ claude mcp add followin https://mcp.followin.io/v2/mcp --scope user --transport 
 
 ```bash
 cp "Base Skill"/*.md ~/.claude/commands/
+mkdir -p ~/.claude/references && cp references/*.md ~/.claude/references/
 ```
+
+第二行不能省：01 多 Agent 分析执行时要读 `~/.claude/references/01_agent-prompts.md`，没有它跑到打分那一步会停住；其余 Skill 查接口已知问题也从这个目录读。
 
 Skill 采用 Claude Code 的 slash-command 格式（YAML frontmatter + Markdown 正文），可直接放入 Claude Code 与 OpenCode。Cursor / Windsurf / Cline 需要把正文复制进各自的原生规则格式 —— Markdown 本身完全可移植。
 
@@ -116,7 +119,7 @@ Skill 采用 Claude Code 的 slash-command 格式（YAML frontmatter + Markdown 
 
 ### 01 —— 多 Agent 深度分析
 
-19 位虚拟分析师（8 位传奇投资者 + 5 位现代大师 + 6 位量化分析师）独立打分，风控经理约束仓位，组合经理综合决策 —— 合计 21 个 Agent，对标 ai-hedge-fund 架构。13 路调用（内部人与研报另有翻页）完整覆盖官方尽调编排。分析师人设见 [`references/01_agent-prompts.md`](./references/01_agent-prompts.md)。
+19 位虚拟分析师（8 位传奇投资者 + 5 位现代大师 + 6 位量化分析师）独立打分，风控经理约束仓位，组合经理综合决策 —— 合计 21 个 Agent，对标 ai-hedge-fund 架构。11 路调用（内部人与研报另有翻页）完整覆盖官方尽调编排。分析师人设见 [`references/01_agent-prompts.md`](./references/01_agent-prompts.md)。
 
 ### 02 —— 美股财报分析
 
@@ -145,7 +148,7 @@ Skill 采用 Claude Code 的 slash-command 格式（YAML frontmatter + Markdown 
 想手工做这件事，得先从一堆数字里挑出营收利润明显超预期的公司，再去翻每份四五万字的财报电话会记录，
 看管理层有没有说过「订单排到明年」「产能跟不上」「价格还能往上走」这类话——一个季度也翻不了几家。
 
-**不需要指定股票代码**，它自己去找：从当天成交最活跃的股票和近期财报报道两条腿捞出候选 → 逐个核对超预期幅度 →
+**不需要指定股票代码**，它自己去找：从财报日历和近期财报报道两条腿捞出候选 → 逐个核对超预期幅度 →
 对最好的几家读完整份电话会记录 → **只有「业绩」和「说法」两项都达标的才进名单**。
 
 比人工多做两件事：**同时找反面证据**——实测某标的七类正向表述全中，而同一场会上 CFO 也说了要大幅加码开支、
@@ -185,7 +188,7 @@ cp -R "Crypto Watchlist Tracker/crypto-watchlist-tracker" ~/.codex/skills/
 
 ---
 
-## 研报投研台（5 个）
+## 研报投研台（2 个）
 
 **你手上有一只股票，想弄明白券商研报到底怎么看它。**
 
@@ -194,26 +197,24 @@ cp -R "Crypto Watchlist Tracker/crypto-watchlist-tracker" ~/.codex/skills/
 
 | # | 模块 | 干什么 |
 |---|---|---|
-| **r0** | 覆盖雷达 | **发现腿，不用点名标的**——"这周卖方在写谁"（默认 7 天真窗口 + 累计口径对照），带强制主/配角预检，防止空手进 r1 |
-| **r1** | 跨源印证读数卡 | 一份研报说"目标价 350"该不该信——拿全街共识、股价走势、网红与高管动向、最近一季财报四边对撞。输出不给买卖，只答三句：**该锚哪个价、跌是哪种跌、什么信号出现了该改主意** |
-| **r2** | 口径审计器 | 不看结论，只看结论的地基：这话是分析师查出来的还是**管理层路演时自己说的**？对比图是实测还是分析师建模算的？报告自己承认了什么对不上？ |
-| **r3** | 催化剂时间线 | 研报点名的未来节点排成一条线——新品量产、竞品发布会、投资付款日，**公开财报日历里一个都没有**。按精确度分层，说不清的标着说不清 |
-| **r4** | 产业链读穿 | 别人的研报里你这只票被放在什么位置——谁提到它、判它受益还是受损、理由是什么，以及**这条链上还有谁被改了目标价**。实测查英特尔一次顺带拿到联电目标价被上调 87%、世界先进 55% |
+| **r0** | 覆盖雷达 | **发现腿，不用点名标的**——"这周卖方在写谁"（默认 7 天真窗口 + 累计口径对照）；点名时再查榜首有没有专题报告 |
+| **research-desk** | 单标的研报解读 | 一次取数，按问题出对应的一段（说"全跑"才四段都出）：<br>**① 印证**——"目标价 350"该不该信，拿全街共识、股价、网红与高管动向、最近财报对撞，只答锚哪个价、跌是哪种跌、什么信号该改主意<br>**② 口径**——结论的地基：分析师查出来的还是**管理层路演自己说的**？实测还是建模？哪里对不上？<br>**③ 催化剂**——研报点名的未来节点，**公开财报日历里没有**，说不清的标着说不清<br>**④ 产业链**——别人的研报把它放在什么位置，**这条链上还有谁被改了目标价** |
 
-跑完 r1（3–12 额度）之后，**r2/r3 可复用它的研报返回，0 额度**；r4 参数不同、不能复用，另计 1–5 额度。单只股票跑满四支 ≈ 4–17 额度。安装：
+额度：①通常 3–12，②1–10，③1–4，④1–5；全跑和①一样多，接着问另一段会复用已取的数。安装：
 
 ```bash
-cp "Research Reader"/*.md ~/.claude/commands/
+cp "Research Reader/r0_coverage-radar.md" ~/.claude/commands/
+cp -R "Research Reader/research-desk" ~/.claude/skills/
 ```
 
-⚠️ **它不帮你选股**——四支都得先点名一只票才开工。找标的用财报季扫描或背离扫描。
-⚠️ 研报一页 10 份，四支会翻页，但有页数上限。**产出没写"已翻页至尽头"时，"N 家机构怎么看"按下限理解，不是全街。**
+⚠️ **research-desk 不帮你选股**——得先点名一只票才开工。不知道看哪只，先跑 r0，或用财报季扫描、背离扫描。
+⚠️ 研报一页 10 份，research-desk 会翻页，但有页数上限。**产出没写"已翻页至尽头"时，"N 家机构怎么看"按下限理解，不是全街。**
 
-完整说明见 **[`Research Reader/README.md`](./Research%20Reader/README.md)**；四支的实际产出样张（英特尔全链路实跑）见 **[`docs/研报投研台样张.md`](./docs/研报投研台样张.md)**。
+完整说明见 **[`Research Reader/README.md`](./Research%20Reader/README.md)**；实际产出样张（英特尔全链路实跑）见 **[`docs/研报投研台样张.md`](./docs/研报投研台样张.md)**。
 
 ---
 
-## 推特日运营（7 个）
+## 推特日运营（6 个）
 
 **加密/宏观/美股内容账号的日运营。** 把每天那套「扫热点 → 选题 → 写稿 → 互动 → 复盘」做成流水线：数据从 Followin MCP 实时拉、判断按预设规则跑，**稿子出到终稿为止——发布你按按钮**。
 
@@ -224,8 +225,7 @@ cp "Research Reader"/*.md ~/.claude/commands/
 | **topic-engine** | 「今天发什么」 | 热点 → 可写角度，按时效/差异化/可信度打分。**层 B 差异化**：拉对标账号近期推文，判你的角度是不是已被写过（撞了就砍或换角度）|
 | **tweet-composer** | 「帮我写推文」 | 出稿：单条/Thread/长文拆解。字符预算、事实核查 6 维、发布前终检 |
 | **engagement** | 「看看我评论区」 | 两头都管：**Outbound** 去别人高互动帖下抢评论位，**Inbound** 给自己评论区分级 |
-| **performance-review** | 「这周数据怎么样」 | 周复盘：行业基线、北极星、内容类型效果、爆款/失败归因，好稿入素材库 |
-| **competitor-watch** | 「竞对在发什么」 | 对标账号监控——学手法，看自己在坐标里的位置 |
+| **performance-review** | 「这周数据怎么样」「竞对在发什么」 | 周复盘：行业基线、北极星、内容类型效果、爆款/失败归因，好稿入素材库；也管对标账号监控 |
 
 安装（是 skill 目录，不是 command）：
 
@@ -236,7 +236,7 @@ cp -rn "Twitter Workflow/skills/"* ~/.claude/skills/    # -n = 不覆盖你已�
 ⚠️ **没有 Twitter list？** `config.md` 给了一个公开示例 list 先跑通，但它是**示例不是默认**（约 17% 内容跑题、产权不在你手上）——跑通一次后换成自己的。
 ⚠️ **不填会被拦。** 首次「跑一轮」检测到还是模板配置就停下、告诉你缺哪几项，不用先背配置表。
 
-完整说明见 **[`Twitter Workflow/README.md`](./Twitter%20Workflow/README.md)**。7 支中 5 支（trend-scout / topic-engine / tweet-composer / performance-review / engagement）有端到端实跑记录（N-47~N-58）；twitter-ops 与 competitor-watch 为编排层、暂无独立 N 系列记录。端点/字段坑记在 [`references/followin-mcp-caveats.md`](./references/followin-mcp-caveats.md) 的 N-47~N-58。
+完整说明见 **[`Twitter Workflow/README.md`](./Twitter%20Workflow/README.md)**。6 支中 5 支（trend-scout / topic-engine / tweet-composer / performance-review / engagement）有端到端实跑记录（N-47~N-58）；twitter-ops 是编排层、暂无独立 N 系列记录。端点/字段坑记在 [`references/followin-mcp-caveats.md`](./references/followin-mcp-caveats.md) 的 N-47~N-58。
 
 ---
 
@@ -298,12 +298,12 @@ cp -rn "Feed Manager/skills/"* ~/.claude/skills/
 | `财报季扫描` / `earnings screener` | [财报季扫描](./Earnings%20Screener/earnings-season-screener.md)（独立）| **无 ticker 的发现器**；点名单股走 Base Skill 02 |
 | `每天盘前跟踪我的自选` / `premarket watchlist` | [盘前自选追踪](./Premarket%20Tracker/premarket-watchlist-automation.md)（独立） | 自选股 + 持仓 + 周期任务或即时盘前报告 |
 | `每天早晚跟踪我的自选币` / `crypto watchlist report` | [币圈自选每日跟踪](./Crypto%20Watchlist%20Tracker/)（独立） | 自选币 + 项目事件 + 行情技术面 + KOL/交易员仓位 + 09:00/21:00 周期更新 |
-| `这个目标价能信吗` / `研报解读` | [r1 跨源印证](./Research%20Reader/r1_cross-source-readout.md) | 研报结论 + 四边对撞；只看研报讲了什么走 c3 |
-| `这份研报靠谱吗` / `基准是谁` | [r2 口径审计](./Research%20Reader/r2_research-caveat-audit.md) | 审地基不复述结论 |
-| `接下来盯什么` / `有什么催化剂` | [r3 催化剂时间线](./Research%20Reader/r3_catalyst-timeline.md) | 研报点名的节点；"XX 哪天发财报"不走这里（查 `next_earnings_estimate`；财报日历已恢复但覆盖不全，见 caveats N-114）|
+| `这个目标价能信吗` / `研报解读` | [research-desk ① 印证](./Research%20Reader/research-desk/SKILL.md) | 研报结论 + 四边对撞；只看研报讲了什么走 c3 |
+| `这份研报靠谱吗` / `基准是谁` | [research-desk ② 口径](./Research%20Reader/research-desk/SKILL.md) | 审地基不复述结论 |
+| `接下来盯什么` / `有什么催化剂` | [research-desk ③ 催化剂](./Research%20Reader/research-desk/SKILL.md) | 研报点名的节点；"XX 哪天发财报"不走这里（查 `next_earnings_estimate`；财报日历已恢复但覆盖不全，见 caveats N-114）|
 | `黄金宏观` / `Gold macro` | 05 黄金看盘 | 单一资产（黄金）的宏观评分 |
 | `谁被研报提得最多` / `这周卖方在看谁` | [r0 覆盖雷达](./Research%20Reader/r0_coverage-radar.md) | 研报侧**不点名标的**的发现腿（7 天真窗口）|
-| `产业链读穿` / `还有谁被改了目标价` | [r4 产业链读穿](./Research%20Reader/r4_supply-chain-readthrough.md) | 跨标的提及 + 链上连带调价 |
+| `产业链读穿` / `还有谁被改了目标价` | [research-desk ④ 产业链](./Research%20Reader/research-desk/SKILL.md) | 跨标的提及 + 链上连带调价 |
 | `谁在做 SNDK` / `钱在挤哪些票` | [实盘尽调](./Trader%20Diligence/live-position-diligence.md) | 真金白银仓位 + 战绩六道闸，**不是跟单清单** |
 | `跑一下 KOL` / `run KOL watch` | [Feed Manager](./Feed%20Manager/README.md) | 你自己名单的日报 + 累积档案；全网喊单走 c4、实盘仓位走实盘尽调 |
 | `CPI 影响` / `CPI impact` | *（无专门 Skill）* | 指标解读是模型自带能力——直接调 `metrics`+`news`；FRED 字典见 caveats 附表 A |
