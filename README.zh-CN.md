@@ -181,7 +181,7 @@ cp "Premarket Tracker/premarket-watchlist-automation.md" ~/.claude/commands/
 带自动化能力的客户端会创建或更新两个周期任务；其他客户端立即运行一次同结构报告。每期都会与上一份成功报告比较，只突出真正新增或改变方向的信息；没有基线时明确标注“初始快照”。安装：
 
 ```bash
-cp -R "Crypto Watchlist Tracker/crypto-watchlist-tracker" ~/.codex/skills/
+mkdir -p ~/.codex/skills && cp -R "Crypto Watchlist Tracker/crypto-watchlist-tracker" ~/.codex/skills/
 ```
 
 完整说明见 [`Crypto Watchlist Tracker/README.md`](./Crypto%20Watchlist%20Tracker/)。
@@ -258,7 +258,7 @@ cp -rn "Twitter Workflow/skills/"* ~/.claude/skills/    # -n = 不覆盖你已�
 安装（skill 目录，不是命令）：
 
 ```bash
-cp -rn "Feed Manager/skills/"* ~/.claude/skills/
+mkdir -p ~/.claude/skills && cp -rn "Feed Manager/skills/"* ~/.claude/skills/
 ```
 
 ⚠️ **零配置试跑**：用内置 5 个 starter 说「跑个快速简报」，不写任何文件。⚠️ 这 5 个偏半导体、**没有唱空账号**，正式用前补 1-2 个质疑声音——名单变成全员看多是最危险的盲区。

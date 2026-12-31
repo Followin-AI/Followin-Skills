@@ -67,7 +67,7 @@
 ls ~/.claude/skills/ 2>/dev/null | grep stock-kol-watch
 
 # 没有输出 → 安全，直接拷
-cp -rn "Feed Manager/skills/"* ~/.claude/skills/
+mkdir -p ~/.claude/skills && cp -rn "Feed Manager/skills/"* ~/.claude/skills/
 ```
 
 **两种用法，先低后高**：

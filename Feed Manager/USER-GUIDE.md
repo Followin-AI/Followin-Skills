@@ -6,7 +6,7 @@
 > 这是**操作手册**：配置细节、日常指令全表、出状况怎么办。
 > 还不知道这是什么、能干嘛 → 先看 [README.md](README.md)。想看 AI 执行的工作流规范 → [SKILL.md](skills/stock-kol-watch/SKILL.md)。
 
-装好之后（在 Followin-Skills 仓库根目录下 `cp -rn "Feed Manager/skills/"* ~/.claude/skills/`），只想试一次就说"用这 5 个账号跑个快速简报"，不用配任何东西。**下面全部是想长期累积（🅰️ 模式）才需要的。**
+装好之后（在 Followin-Skills 仓库根目录下 `mkdir -p ~/.claude/skills && cp -rn "Feed Manager/skills/"* ~/.claude/skills/`），只想试一次就说"用这 5 个账号跑个快速简报"，不用配任何东西。**下面全部是想长期累积（🅰️ 模式）才需要的。**
 
 ---
 

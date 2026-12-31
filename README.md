@@ -188,7 +188,7 @@ Give the skill a crypto watchlist and timezone. At 09:00 and 21:00 it refreshes 
 Automation-capable clients create or update two recurring tasks; other clients run one report immediately. Each successful run compares against the previous report and surfaces only meaningful changes. Install:
 
 ```bash
-cp -R "Crypto Watchlist Tracker/crypto-watchlist-tracker" ~/.codex/skills/
+mkdir -p ~/.codex/skills && cp -R "Crypto Watchlist Tracker/crypto-watchlist-tracker" ~/.codex/skills/
 ```
 
 See [`Crypto Watchlist Tracker/README.md`](./Crypto%20Watchlist%20Tracker/) for usage.
@@ -267,7 +267,7 @@ Three checks run automatically, because the ways this goes wrong are all silent.
 Install (skill directory, not a command):
 
 ```bash
-cp -rn "Feed Manager/skills/"* ~/.claude/skills/
+mkdir -p ~/.claude/skills && cp -rn "Feed Manager/skills/"* ~/.claude/skills/
 ```
 
 ⚠️ **Zero-config trial**: say "run a quick brief on these 5 accounts" with the built-in starters — nothing is written to disk. ⚠️ The 5 starters lean semiconductors with **no bear voice**; add 1–2 skeptics before real use — an all-bull roster is the most dangerous blind spot.

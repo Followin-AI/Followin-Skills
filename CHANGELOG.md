@@ -12,7 +12,7 @@ Entries are dated; the 1.x version numbers below the fold belonged to the retire
 - **议员交易**：只有 `assetType` 为 Stock 的算买卖股票，公司债、期权另列（实测 AVGO 有一笔议员买入其实是公司债）。以上两条母本和 `desk.py` 一起改，01 的分析师人设、c4 同步。
 - **盘前追踪·定时模板**：补上正文已有、模板漏掉的内部人规则——行权股数按合计的一半算、卖出日离起点不到 3 天写「无法判断」、多人同价买入写「疑似持股计划」、联合申报先合并。
 - **01**：删掉和共用口径冲突的旧句（「持股减少量大于申报行股数时写持股变化」）。
-- **安装**：研报台的安装命令先建文件夹。以前没有 `~/.claude/skills` 时，`research-desk` 会装错位置，而且不报错。
+- **安装**：研报台、Feed Manager、Crypto Watchlist Tracker 的安装命令先建文件夹。以前没有 skills 文件夹时，Skill 会装错位置，而且不报错。
 
 ## 2026-12-30 — 第二批、第三批：小脚本算数，合并重复的 Skill
 

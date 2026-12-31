@@ -6,7 +6,7 @@
 > This is the **operating manual**: configuration details, the full command table, and what to do when something goes wrong.
 > Don't know what this is yet → read the [Feed Manager section in the repo README](../README.md#feed-manager-1-skill) first (the folder README is in Chinese). Want the workflow spec the AI follows → [SKILL.md](skills/stock-kol-watch/SKILL.md).
 
-After installing (`cp -rn "Feed Manager/skills/"* ~/.claude/skills/` from the repo root), if you just want a single trial run, say "run a quick brief on these 5 accounts" — no configuration needed. **Everything below is only for long-term accumulation (🅰️ mode).**
+After installing (`mkdir -p ~/.claude/skills && cp -rn "Feed Manager/skills/"* ~/.claude/skills/` from the repo root), if you just want a single trial run, say "run a quick brief on these 5 accounts" — no configuration needed. **Everything below is only for long-term accumulation (🅰️ mode).**
 
 ---
 
