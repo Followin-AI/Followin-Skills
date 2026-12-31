@@ -115,6 +115,7 @@
 - **内部人**
   - 只认 Form 4 的 `P-Purchase` 为买入、`S-Sale` 为卖出；时间窗自己按 `transactionDate` 过滤。
   - 全市场入口只覆盖最近约一个申报日，**不写 query**：query 里写任何文字（包括 `congressional trades`、「国会议员 股票交易」），议员行都会整类消失。按金额排序时议员行可能占一半，按 `_chamber` 拆出，`symbol` 为空的剔除（N-137、N-95）。
+  - **本仓各 Skill 现在只查一次实时段**（口径见 `references/shared/内部人.md`，2026-12-30 定）；下面的两段取数和 `filing` 只在手工深查时用。
   - 逐只单独查，**两段取数**（11-17 起，N-195）：① 实时段：`limit=50`、不带 `paginate`，1 额度，拿到最新 50 行（含 11-07 以后的申报），不能翻页；② 存档段：① 最旧一条公司内部人行（不带 `_chamber`）仍晚于窗口起点时，加 `paginate=true` 翻存档（`next_cursor` 回传 `cursor`，每页 1 额度），翻到最旧一行早于窗口起点或 `has_more:false`。存档 11-07 起停更，只用来补 ① 之前的历史；只翻存档会看不到之后的申报。两段去重键：公司内部人行用 `url` + `reportingCik` + `transactionDate` + `transactionType` + `securitiesTransacted` + `price` + `securitiesOwned`，议员行用 `link` + `transactionDate` + `owner` + `type` + `amount`，重复时以 ① 为准。**修正版要另外对齐**：① 不核修正链，同一笔交易的原申报和 4/A 可能一起返回，其中一行标 `include_in_effective:false`；② 默认隐藏被 4/A 取代的原申报。两段给的版本会相反（11-17 NVDA Parker 9/9：① 留原申报 172,507 股、4/A 标 false；② 只留 4/A 160,418 股），申报编号和股数都不同，去重键挡不住。所以只计 `include_in_effective:true` 的行；同一申报人、同一交易日、同一 `transactionType` 两段各给一个版本时，以 ② 为准，不两份都计；只在 ① 出现的修正，结论注明「修正链未核」（N-195）。① 满 50 行、且其最旧一条公司内部人行晚于 ② 最新一条公司内部人行时，两段之间可能缺行，结论写「A~B 之间可能有漏」。多个代码合查时共用一个 limit，排在后面的票可能一行都没有（N-176②、N-187）。10-19 起申报行不再合并，一页常只覆盖几天到一个月（11-17 MU 实时段 50 行回到 10-13）；取到上限仍没到窗口起点，结论写实际覆盖起点。`time_range` 在内部人查询上不生效（返回 `parameter_partial`）。
   - 精确股数用 `filing=<申报编号>`（取行内 `url` 末段）读整份申报，不受 50 行限制；被 4/A 取代的原申报默认隐藏，带 `superseded_by` 的行不计入。同价不同账户的行仍会被去重，持股差只当提示、只比同一账户（N-187）。`filing` 只读存档，11-07 以后的申报读不到（返回 0 行、`no_match`），这类申报的股数只能用实时段的行加总，实时段满 50 行时写「至少」（N-195）。没有 Form 144（N-176①）。
 - **13F**：季末后头几周返回的是新季度的残缺数据，变动百分比不可引用（N-7、N-152）。
@@ -512,7 +513,7 @@ N-122 是 N-106 的范围扩大版（query 串里的 `*USD` 代码一律被丢�
 ### N-120 分析师调用不附带行情快照，query 写「行情」才附带 〔C〕
 - **现状**（10-12 复现）：`query="分析师评级 同行 DCF"` 没有 market 块；query 里加「行情」就多出 `market.snapshot`，仍计 1 额度。研报 query 未复测。快照的均线字段见 N-150（detail 带 `priceAvg50` / `priceAvg200`）。
 - **一次调用能拿到的**：`query="<T> analyst ratings price target"` 返回 consensus_price + analyst_grades（默认 10 行）+ analyst_estimates + eps_trend + fiscal_quarters + valuation_block（INTC 10 行 / 8 家）。共识和基本面一次拿全，价格腿要加「行情」或另拉快照。历史：07-29 原记（旧文件第 296 行）「20 行 / 17 家，且带 `beat_miss` 和快照」，结构换代后不再成立。
-- **怎么读**：c3 / c6 / r1 这类要现价的地方，query 带「行情」。
+- **怎么读**：c3 / c6 / research-desk 这类要现价的地方，query 带「行情」。
 - **依据**：10-01 `9e8b31fd…` `ffdbe960…`；10-12 `4c58bb11…` `af3ec652…` `3ec8ea27…`
 
 ### N-16 目标价共识没有家数，口径也不透明 〔C〕
@@ -728,7 +729,7 @@ N-122 是 N-106 的范围扩大版（query 串里的 `*USD` 代码一律被丢�
 - **已见值清单**（唯一维护处；N-154③、N-177②⑤ 不再另列）：
   - `type` 49 种（按首见日期）：07-29 `date` `datetime` `month` `quarter` `quarter_range` `fiscal_quarter` `half-year` `half_year` `half_year_range` `year` `relative_year` `relative` `relative_period` `rolling_window` `event_relative` `relative_event` `range` `date_range` `deadline` `recurring` `period` `null`｜10-05 `fiscal_year` `fiscal_period` `quarter_end` `half` `month_range` `reporting_period` `relative_window` `relative_range` `approximate_date` `deadline_month` `earnings_event` `conditional`｜10-08 `year_range` `approximate` `calendar_year` `open_ended` `after`｜10-12 `date_window` `year_end` `by_date` `week` `as_of`｜12-23 `early_year` `ongoing` `quarter_onward` `multiple_periods` `relative period`（带空格，同 `relative_period`）
   - `sort` 形态：`YYYY-MM-DD`、`YYYY-MM`、`YYYY`、ISO datetime、`YYYY-QN`、`YYYY-HN` / `YYYYHN`、`YYYY-FQN`、`YYYY-FY`、`YYYY-FYyy-QN`、`A/B` 区间、尾部 `+`（开区间）、尾部语义后缀（如 `-upcoming-earnings-call`）、`CY` 前缀、哨兵 `9999`
-- **怎么读**：归一与降级以 r3 规则表为准：先判 `9999`；`type` 粒度粗于 `sort` 时以 `type` 为准；`anchor` 含 `Q` / `H` / `FY` / `/` / ` to ` 时按 anchor。财报类 `quarter` / `fiscal_quarter` 的季是指标所属期，不是发布时间，判过期按「季末 + 45 天」。`type` 是 `date` / `month` 也可能只是起点：`time` 写 "since X" / "X onward" 的不判过期（12-18 MU "since 12/9" → `type:"date"`，r3 规则 1d）。表外新值先按 `time` 原文判，判不了标「模糊」、按 `time` 原文展示，不自创精度，并补进 r3 和本清单。
+- **怎么读**：归一与降级以 research-desk 的 `scripts/desk.py`（`when()`）为准：先判 `9999`；`type` 粒度粗于 `sort` 时以 `type` 为准；`anchor` 含 `Q` / `H` / `FY` / `/` / ` to ` 时按 anchor。财报类 `quarter` / `fiscal_quarter` 的季是指标所属期，不是发布时间，判过期按「季末 + 45 天」。`type` 是 `date` / `month` 也可能只是起点：`time` 写 "since X" / "X onward" 的不判过期（12-18 MU "since 12/9" → `type:"date"`）。表外新值先按 `time` 原文判，判不了标「模糊」、按 `time` 原文展示，不自创精度，并补进 desk.py 和本清单。
 - 正面：`catalysts[].security` 可以 ≠ 查询标的，一次钻取能顺带拿到别家的事件日（查 NVDA 得 AMD 竞品事件、查 INTC 得 AAPL 财报日）；`security` 不保证是代码（N-67②）。
 - 历史：07-29「type 共 22 种」「归一成功率 58/60」只对当时样本成立。
 - **依据**：07-29 NVDA+INTC+GOOGL 60 条；10-05 `960fdf70…` / `372a173c…`；10-12 `a0eea254…` / `a7434981…` / `250df662…` / `321003c3…`
@@ -754,7 +755,7 @@ N-122 是 N-106 的范围扩大版（query 串里的 `*USD` 代码一律被丢�
 - **③** `time_std` 新值与假精度 → 已并入 N-41 已见值清单。要点：`relative*` 的 `sort` 填的是报告日（假精度）；`fiscal_year` 的 sort 形如 `2027-10`；`sort` 新形态 `A/B` 与 `YYYY-FY`；新字段 `anchor`。
 - **④** `mention_direction` 新值 `competitor` → 已并入 N-39②。
 - **⑤** `list_changes` 出现 `action:"remove"`（移出催化剂观察名单，≠停覆）→ 已并入 N-63。
-- **怎么读**：降级表以 r3 为准，方向值以 N-39② 为准。
+- **怎么读**：日期判法以 research-desk 的 `desk.py` 为准，方向值以 N-39② 为准。
 - **依据**：10-05 `960fdf70…` / `372a173c…` / `c4d18240…` / `78e2ef6e…`；10-12 `f40a4669…` / `6c1e3f73…` / `225df57e…`
 
 ### N-177 研报零碎（10-08 第二轮复跑） 〔C〕
@@ -766,7 +767,7 @@ N-122 是 N-106 的范围扩大版（query 串里的 `*USD` 代码一律被丢�
 - **⑥** `mention_direction` 出现 `negative` / `neutral` → 已并入 N-39②。
 - **⑦** 流程备注出现不带 filename 字样的新形态 → 按 N-144① 分流。
 - **⑧** 刚好 10 篇时首页即 `has_more:false`；单标的翻到尽头时 subject + mention 篇数等于榜面点名次数。
-- **怎么读**：r4 必用 detail；财报类季级事件按「季末 + 45 天」判过期（r3）；`rating_action` 不硬编码枚举。
+- **怎么读**：research-desk 必用 detail；财报类季级事件按「季末 + 45 天」判过期；`rating_action` 不硬编码枚举。
 - **依据**：10-08 第二轮复跑（r0 / r2 / r3 / r4 / c3 记录）；10-12 `edd4b9b4…` / `9447b962…` / `a7434981…`
 
 ### N-181 研报零碎（10-09 第三轮复跑） 〔C〕
@@ -1008,7 +1009,7 @@ N-122 是 N-106 的范围扩大版（query 串里的 `*USD` 代码一律被丢�
 ### N-195 🔴 内部人存档 11-07 起停更，翻页和按申报编号读都只读存档 〔D/B〕
 - **现状**（11-17 实测）：signal 工具描述写明公司内部人的定期采集 2026-11-07 起停止，`paginate` / `cursor` / `filing` 读的是不再更新的存档，返回带 `corporate_insider_archive` 警告；不带这三个参数时走实时 FMP 查询。NVDA：翻页最新一条公司内部人行是 10-09 申报，实时查询能读到董事 Coxe 11-06 申报的 11-04 赠股（`272c7302…` / `af9b56f0…`）；按编号读这份 11-06 申报返回 0 行、`no_match`（`216b2e9b…`）。实时查询 `limit=50` 封顶、没有翻页游标，MU 50 行回到 10-13（`5a0dca2f…`）。议员交易不受影响（另走数据库）。
 - **影响**：01 / c4 / c6 / 盘前追踪 10-19 起按「只翻存档」取内部人，11-07 以后的申报全部看不到，「近 90 天只有卖出 / 无买入」会漏掉最近的申报。
-- **怎么读**：两段取数——先实时段、不够窗口再翻存档补历史，去重合并、重复以实时段为准；实时段满 50 行且与存档段接不上时写明缺口；11-07 以后的申报不能用 `filing` 读全，股数写「至少」。存档越来越旧，实时段 50 行接不上存档的情况会越来越多，需要 Dev 恢复采集或给实时查询加翻页。
+- **怎么读**：本仓各 Skill 2026-12-30 起只查一次实时段、写「X 以来」（`references/shared/内部人.md`）。以下只供手工深查：两段取数——先实时段、不够窗口再翻存档补历史，去重合并、重复以实时段为准；实时段满 50 行且与存档段接不上时写明缺口；11-07 以后的申报不能用 `filing` 读全，股数写「至少」。存档越来越旧，实时段 50 行接不上存档的情况会越来越多，需要 Dev 恢复采集或给实时查询加翻页。
 - **11-17 试跑**（按新两段规则）：
   - NVDA：① 1 次就覆盖 90 天（最旧公司内部人行 08-05），读到 Coxe 11-06 申报的赠股，没用到 ②（`a285eb87…`）。发现修正版两段相反：① 留 Parker 9/9 原申报 172,507 股、4/A 标 `include_in_effective:false`；② 只留 4/A 160,418 股——直接合并会重复计数，已补「只计 true 行 + 同一笔以 ② 为准」。
   - MU：① 1 次（最旧 10-13）+ ② 4 页（回到 07-24），合计 5 次到上限。两段在 10-13~10-16 重叠、无缺口；首席法务官 10-14 的 28 行卖出两段都有，去重后 6,328 股只算一次。① 补到 ② 没有的议员行（Khanna 家属 10-21 买入），② 补到 ① 装不下的 10-13 归属日一百多行。CEO 08-21 那份被 ② 第 3、4 页切开（19 + 8 行），合计 40,000 股，与 10-12 对 SEC 原件核过的数一致（`f99eabe6…` / `b4fd0825…` / `16751c30…` / `25d3b2eb…` / `479995c8…`）。
@@ -1599,7 +1600,7 @@ N-122 是 N-106 的范围扩大版（query 串里的 `*USD` 代码一律被丢�
 ### N-6 单票内部人传窗口仍返回多年前的旧记录 ✅ 10-12 确认已修（只验证了公司内部人行）
 - **原问题**（07-22）：insider / congress 行无视 `time_range`，传 7d 返回 2020 年的记录。
 - **现在的行为**：NVDA 单类内部人 + `7d` 只回 1 行（10-07 交易、10-09 申报），`status:"ok"`。**只验证了公司内部人行，议员行没有测。**
-- **客户端写法不撤**：c4 / c6 / r1 引用本条的「不传 `time_range`、客户端按 `transactionDate` 过滤」继续有效——多类合并时带窗口会让 insider 整类消失（N-118），议员行的窗口行为也没验证过。
+- **客户端写法不撤**：c4 / c6 / research-desk 引用本条的「不传 `time_range`、客户端按 `transactionDate` 过滤」继续有效——多类合并时带窗口会让 insider 整类消失（N-118），议员行的窗口行为也没验证过。
 - **证据**：10-12 `c04d9a22…`
 
 ### N-59f tradfi 取价必带整套 CORE fundamentals ✅ 10-12 确认已修

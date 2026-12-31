@@ -6,7 +6,7 @@
 > This is the **operating manual**: configuration details, the full command table, and what to do when something goes wrong.
 > Don't know what this is yet → read the [Feed Manager section in the repo README](../README.md#feed-manager-1-skill) first (the folder README is in Chinese). Want the workflow spec the AI follows → [SKILL.md](skills/stock-kol-watch/SKILL.md).
 
-After installing (`cp -rn "Feed Manager/skills/"* ~/.claude/skills/` from the repo root), if you just want a single trial run, say "run a quick brief on these 5 accounts" — no configuration needed. **Everything below is only for long-term accumulation (🅰️ mode).**
+After installing (`mkdir -p ~/.claude/skills && cp -rn "Feed Manager/skills/"* ~/.claude/skills/` from the repo root), if you just want a single trial run, say "run a quick brief on these 5 accounts" — no configuration needed. **Everything below is only for long-term accumulation (🅰️ mode).**
 
 ---
 
@@ -42,14 +42,14 @@ Add to `~/.claude/settings.json`:
 
 | Check | Notes |
 |-------|-------|
-| `Daily-Index.md` / `Macro.md` / `_Sectors-Index.md` touched today | the three files that change every batch |
+| `Daily-Index.md` / `_Sectors-Index.md` touched today | the two files that change every batch |
 | `Portfolio.md` touched today | **only enforced when you actually hold something**; no positions reported → no block |
 | `_last-pull.md` touched today, and its window start is a valid timestamp (e.g. `2026-10-08T15:09:03Z`) | the next pull uses it to know where to pick up; a leftover placeholder or a missed update means the next batch skips or re-pulls tweets |
 | Two count lines at the end of the brief: `账号覆盖：N/M（✅a ⚪b ❌c）` (account coverage) and `完整性审查：遗漏 X · 落盘 ticker T · 落盘 sector S` (completeness review: missed / tickers written / sectors written) | the coverage arithmetic must add up, missed must be 0, and the declared ticker / sector files must really have been touched today — a bare heading no longer passes. **Keep the Chinese field labels exactly as shown** (`账号覆盖`, `完整性审查`, `遗漏`, `落盘`) even if the rest of your brief is in English: the gate script parses those labels, and a translated line is treated as missing |
 | The M in `账号覆盖` equals the number of account rows (rows where any column starts with `@handle`; the starter list puts the role in the first column and the handle in the second, and those count too) in the table in `references-roster.md` | dropping an account entirely still leaves the coverage arithmetic consistent; only a count against the roster catches it. A missing roster file is also blocked, with a message saying so |
 | Sector files named in the brief's `sector-sync` line really were updated | prevents "bumped the index date but never touched the sector note" |
 
-**Verify your install once**: deliberately backdate `Macro.md` (`touch -t 202601010900 $KOL_VAULT/Macro.md`), then end a session in which you ran the daily — **getting blocked means it works**. If you're not blocked, the hook isn't firing; check the path.
+**Verify your install once**: deliberately backdate `Daily-Index.md` (`touch -t 202601010900 $KOL_VAULT/Daily/Daily-Index.md`), then end a session in which you ran the daily — **getting blocked means it works**. If you're not blocked, the hook isn't firing; check the path.
 
 ---
 
@@ -66,7 +66,7 @@ It will:
 2. Ask for your **holdings, cash (incl. money-market), and timezone**
 3. Pull the list once and produce the first daily brief
 
-`Macro.md` ships with default macro red-light thresholds (VIX above 25, the 10-year Treasury yield up 0.25 percentage points within a week, the dollar index 2% above its 50-day average, your sector ETF down 8% in a week, crude oil up 15% in a week), each marked "default, editable" — just change the numbers to suit your style. When 3 or more are lit, the pre-trade checklist suggests holding off on new positions.
+`Macro.md` ships with default macro red-light thresholds (VIX above 25, the 10-year Treasury yield up 0.25 percentage points within a week, the dollar index 2% above its 50-day average, your sector ETF down 8% in a week, crude oil up 15% in a week), each marked "default, editable" — just change the numbers to suit your style. The daily brief does not check them; they are looked up when you say you want to trade. When 3 or more are lit, the pre-trade checklist suggests holding off on new positions.
 
 After that it's one sentence a day.
 

@@ -10,7 +10,7 @@ description: "Crypto & macro market trend scanner — orchestrates MCP tools and
 
 ## 0. 使用前必填（占位配置）
 
-这里只定义变量含义，**值统一填在 `config.md`**，全文只引用这些变量名。未填项 → 相关规则跳过并在简报里如实标注，**不准静默略过**。
+这里只定义变量含义，**值统一填在 `twitter-ops/config.md`（下文简称 `config.md`）**，全文只引用这些变量名。未填项 → 相关规则跳过并在简报里如实标注，**不准静默略过**。
 
 | 变量 | 含义 |
 |---|---|
@@ -20,7 +20,7 @@ description: "Crypto & macro market trend scanner — orchestrates MCP tools and
 | `BRIEF_DIR` | 简报输出目录 |
 | `STATE_DIR` | 跨天状态目录，默认 `~/.claude/state/`（**别用 `/tmp`**——重启即清，后果见 `config.md`）|
 | `NEWS_LANG` | firehose 语言，`zh-cn` / `en` |
-| `KOL_WHITELIST` | 对标 KOL 白名单（`is_kol_match` 用，5-8 个） |
+| `KOL_WHITELIST` | 对标 KOL 白名单（`is_kol_target` 用，5-8 个） |
 | `BOARDS` | 叙事热度榜板块清单 + **每板块一句定义** |
 
 `BOARDS` 的定义句是必需的：板块名不自解释时先查定义再填，**禁照字面猜**（曾把某板块名按字面理解成另一个生态，整块漏扫多天）。
@@ -51,7 +51,7 @@ NOW_MS=$(( $(date +%s) * 1000 ))
 | 用词 | 模式 | 窗口 | 输出 |
 |---|---|---|---|
 | "首扫" / 当日首次 | 🟢 首扫 | 24h | 全量简报 + candidates ≥12（**高集中度日例外见 §5.0**）|
-| "刷新" / 距首扫 ≥2h | 🔵 刷新 | 上次扫描→now | 增量补丁 + 真新增 candidates ≥7 |
+| "刷新" / 距首扫 ≥2h | 🔵 刷新 | 上次扫描→now | 增量补丁 + 真新增 candidates ≥7（不到 2 小时的短窗口不设下限，见 §9）|
 | "突发" / 单一大事件 | 🔴 突发 | <6h | 单事件深挖 + candidates ≥3（**每条候选各写自己的 `event_id`**，见 §8；共享指针文件只表示「当前最新事件」），SLA 5min |
 | "30秒扫一下" | 🟡 极速 | 当下 | 价格 + Top1（**不出 candidates、不接 topic-engine**）|
 
@@ -80,7 +80,7 @@ NOW_MS=$(( $(date +%s) * 1000 ))
   - 🚨 批量写法：`metrics(keywords=["BTC","ETH","SOL","BNB","XRP"], query="行情", asset_type="crypto", verbosity="detail")`，每批 ≤5（§2.5）。旧的 query 串写法 `query="BTC ETH SOL BNB XRP price"` 2026-10-01 实测对加密代码仍可用（一次全回），可作客户端不接受数组时的回退；**tradfi 的商品 / 指数代码没有可用的 query 串写法**（见下一条）。
   - ⚠️ `time_range` 小于 1 天返回空、照扣 1 额度（N-10），小时级用 `interval`（query 要写历史意图）。
 - 可用 tradfi symbol（**一律走 `keywords` 数组**，2026-10-01 实测）：`^GSPC ^IXIC ^DJI ^VIX ESUSD GCUSD SIUSD CLUSD BZUSD NGUSD DXUSD EURUSD USDJPY`（`USO` / `UUP` 这类 ETF 也可用，但已不需要拿它们当代理）。写法：`metrics(keywords=["GCUSD","CLUSD","BZUSD","DXUSD","^VIX"], query="行情", asset_type="tradfi")`，每批 ≤5。🔴 **`*USD` 商品代码写进 query 串整批返空且不报错**（实测 `query="GCUSD CLUSD BZUSD ESUSD 行情"` → 0 结果、`status:"ok"`）——旧记载"CLUSD 返 0 / BZUSD 静默丢弃 / 原油只有 USO"（N-30）只在 query 串路径成立，数组路径 WTI 与布油期货价直接可取（N-106）。`NGUSD` 不再是 402。⚠️ **`^DXY` 走数组也被静默丢弃且无 warning**，美元指数用 `DXUSD`。`GOLD` / `OIL` 别名仍会解析成同名美股，不要用。
-- 国债 / 经济日历 / CPI：国债曲线 `metrics(query="treasury yield curve")`（2026-10-01 实测返回干净的 1 行；旧写法 `"US 10 year treasury yield curve"` 会把 curve 误抽成 CRV 并返回多行重复，若仍用旧写法须按 `_resolved_from_keyword` 去重，细节见 `references/source-list.md` §MCP 坑位）。经济日历 `metrics(query="economic calendar", country="US", sort_by="hot", date_from=$DATE, date_to=$DATE+14天)`——**`country="US"` 必传**，不传返回韩国 / 印度等地事件；**`sort_by="hot"` 必传**，不带时按时间排、默认 10 行全是当天低重要度事件，下周的 CPI 根本排不进来（N-128，2026-10-09 复现）。事件名按 N-130 认（核心 CPI 环比叫 `Core Inflation Rate MoM`）。FRED 指标走 `metrics(keywords=["CPIAUCSL",…], categories=["macro"])`。
+- 国债 / 经济日历 / CPI：国债曲线 `metrics(query="treasury yield curve")`（2026-10-01 实测返回干净的 1 行；旧写法 `"US 10 year treasury yield curve"` 会把 curve 误抽成 CRV 并返回多行重复，若仍用旧写法须按 `_resolved_from_keyword` 去重，细节见 `references/source-list.md` §MCP 坑位）。经济日历 `metrics(query="economic calendar", country="US", sort_by="hot", date_from=<美东当天>, date_to=<美东当天+14天>)`（用 `TZ=America/New_York date +%F` 取：北京零点后跑，美东还是前一天，拿本地日期起查会漏掉几小时后的事件）——**`country="US"` 必传**，不传返回韩国 / 印度等地事件；**`sort_by="hot"` 必传**，不带时按时间排、默认 10 行全是当天低重要度事件，下周的 CPI 根本排不进来（N-128，2026-10-09 复现）。事件名按 N-130 认（核心 CPI 环比叫 `Core Inflation Rate MoM`）。FRED 指标走 `metrics(keywords=["CPIAUCSL",…], categories=["macro"])`。
 - **商品一手价口径**：黄金 `GCUSD`、WTI `CLUSD`、布油 `BZUSD`、白银 `SIUSD` 均为期货价（返回行 `exchange:"COMMODITY"`），走 keywords 数组直接取，口径写"期货"。🔒 拿不到就按「价格数据铁律」标「未取到一手价」，**禁引用新闻里的涨跌幅当数据**。
 - **异动榜**：`metrics(query="most active stocks", asset_type="tradfi")`，🔴 **返回不含 `marketCap`，必须二次批量补市值再按 ≥$1B 过滤 + 按 name 剔 ETF/杠杆**（不做的话杠杆 ETF 会混进候选；正则见 §MCP 坑位）。`biggest gainers` / `biggest losers` 2026-10-01 实测数据已恢复正常（N-111，旧"禁用"撤销），但榜首仍多为仙股，同样要补市值过滤后才能用。
 - **tradfi 降级路径**：行情端点（quote / historical_chart / most_actives）同时 403 → 实时价改用 `mcp__tradingview__yahoo_price`（symbol 直传 `^GSPC ^IXIC ^VIX GC=F CL=F` 及个股；偶发 SSL 瞬断重试 1 次即恢复），简报实时数据区**必须标「替代源」**；异动榜无替代 → 留空标注。
@@ -89,7 +89,7 @@ NOW_MS=$(( $(date +%s) * 1000 ))
 
 ### 2.2 news
 - **firehose**：不传 query，`time_range="1d"（首扫）/"4h"（刷新）, limit=25, source_lang=<NEWS_LANG>`。
-- > ⚠️ **`NEWS_LANG` 留空时，firehose 与下方 TG 广拉塌缩成同一次调用**（参数完全相同）——**只调一次即可**，两条腿的产物都从这一次的 `articles[]` + `social[]` 里取，别重复调浪费额度。
+- > ⚠️ **`NEWS_LANG` 留空时，firehose 不带 `sources` 的返回里已经有 TG 条目**——下方 TG 广拉**不用再调**，两条腿的产物都从这一次的 `articles[]` + `social[]` 里取，别重复调浪费额度。
 
 **Telegram 资金流遥测（1 次广拉，主进程直调）**：`news(sources=["telegram"], time_range="1d"/"4h", limit=20-25)` + **空 query**（2026-10-01 实测 `sources` 数组可用，返回的 `social[]` 全是带 `tg_category` 的 TG 条目，0 额度）。客户端不接受数组入参时退回**无 sources 广拉**：firehose 的 `social[]` 天然含 TG provenance 条目（`tg_kol_feeds`），此时与 firehose 是同一次调用。
   - 🚫 **绝不传 `source_lang`**：TG item 的 `source_lang` 全是空串 `""`，传语言值会把数据全筛光、连续多天误报「源已降级」。
@@ -107,7 +107,7 @@ NOW_MS=$(( $(date +%s) * 1000 ))
 | `LIST_IDS.tech` | 跨界传导源 | 首扫 + 刷新 ⚡P0 |
 | `LIST_IDS.master` | 投资大佬本人 / 追踪号 | 仅首扫（24h <3 条 → 追加取最新扩 top5+3 并标「⚠️大佬安静」）|
 
-P0：**`config.md` 里已配置的每条 list 都必须成功**（失败重试 1 次，真失败简报标 ❌ 且当次刷新强制补）。配了几条查几条；**0 条配置 → 整条 list 腿跳过**，简报标「list 未配置」、自查 ②/⑪.a 记 `n/a`，**不阻塞下传**。
+P0：**`config.md` 里已配置的每条 list 都必须成功**（失败重试 1 次——子 Agent 自己重试，规则已写进派工模板；真失败简报标 ❌ 且当次刷新强制补）。配了几条查几条；**0 条配置 → 整条 list 腿跳过**，简报标「list 未配置」、自查 ②/⑪.a 记 `n/a`，**不阻塞下传**。
 - 🔴 **例外：报 `50303` 或 `quota_exceeded` = 推特额度用完**，不重试、当次刷新也不补，停掉本轮后面所有 `twitter` 调用；list 照标 ❌ 并写明原因，由用户选按残缺版出还是等恢复（`config.md` §推特额度用完）。
 - ⚠️ **已配置却扫失败 = 硬 FAIL**，这是本条规则真正要防的：源配了却静默漏扫，简报看起来正常实则缺了一整个信息面。
 - 🔴 **返回 0 条也算失败，不算"今天没人发推"**：实测**不存在 / 已私密 / 已删除 / 真的空**这四种情况
@@ -148,7 +148,7 @@ P0：**`config.md` 里已配置的每条 list 都必须成功**（失败重试 1
 ## 3. Agent 派工三定律
 
 1. **只有 `list_tweets` 派 Agent**（单 string 参数 + 返回巨大必须 jq 抽数）；`metrics` / `news` / `signal` 一律主进程直调，分批 ≤4 个/message。
-2. **一 Agent 一调用链一 jq**：翻页**覆盖驱动**——翻到最老一条 `created_at` 早于窗口起点，或达上限（主 3 页 / 科技 2 页 / 大师 1 页）；到上限仍不足必须注明「⚠️ 覆盖不足：实覆盖 X.Xh（墙钟 Y.Yh）」（诚实标注 > 假装覆盖；🔴 报**实覆盖**不是墙钟跨度，见 §2.3 分页丢块）。刷新维持单页。prompt 必含「🚫 不要读 SKILL.md」。
+2. **一 Agent 一调用链一 jq**：翻页**覆盖驱动**——翻到该页最后一条普通推的 `created_at` 早于窗口起点（夹在中间的旧串推、置顶不算），或达上限（主 3 页 / 科技 2 页 / 大师 1 页）；到上限仍不足必须注明「⚠️ 覆盖不足：实覆盖 X.Xh（墙钟 Y.Yh）」（诚实标注 > 假装覆盖；🔴 报**实覆盖**不是墙钟跨度，见 §2.3 分页丢块）。刷新维持单页。prompt 必含「🚫 不要读 SKILL.md」。
 3. **首扫主进程直调分波执行**：每波 ≤4 路 MCP 调用（红线 2 + N-50）；Agent 派发不占 MCP 并发、可同批发出，但各 Agent 内部同样 ≤4。跨源综合（聚合 / 共振 / 跨界传导 / 纯交易预排除）等全返回后在主进程做。
 
 **Agent prompt**：用 `references/agent-prompt-template.md` **逐字复制、只替换占位符**。
@@ -190,15 +190,15 @@ Skill 侧只做内容级过滤，**不维护点名黑名单**。
    非 reply（in_reply_to_status_id 为空；互动字段 favorite_count / retweet_count / reply_count /
    bookmark_count / view_count，view_count 是字符串要转数字）→ 回填该日简报 published[] +
    data_tracking[]。边际成本 ~1 分钟；没有这一步，data_tracking 会长期全空。
-① candidates.json（含 "render" 块 = 简报内容槽）→ ② -latest.txt 索引
+① candidates.json → ② -latest.txt 索引
 ③ state（last-refresh + history）→ ④ narrative-watchlist / deathnote（无命中也写空占位）
 ④.5 story registry $STATE_DIR/trend-scout-stories.json：命中弧线 last_hit=$DATE，
    days_hit 只在 last_hit != $DATE 时才 ++（🔴 **按日历天计，不按运行次数计**）、
    新弧线登记、cooling / closed 按 $DATE − last_hit 的**实际天数**判（≥5 天 cooling / ≥10 天 closed）；
    days_hit≥5 且近 3 次相关推 views 递减 → 简报标「⚠️ 弧线疲劳」；recurring_excluded 免每日重判
-⑤ 简报：**按固定模板渲染，禁手写散文**——模板从同一份配置生成全部板块行与 list 锚点，
-   结构性不可能漏项；渲染内置 raw_score 重算校验（h*0.5+t*0.4+d*0.1，差 >0.01 拒绝渲染）
-   与 CATEGORY_CAP 硬闸。简报既是人读文档又是机器工件：散文会漂，模板不会。
+⑤ 简报：**按 §6 列的 10 个 section 逐个写，标题照抄、不改名不合并**，没有内容的写「无」；
+   `BOARDS` 与各 list 逐条列出。写之前用 shell 重算每条 raw_score（h*0.5+t*0.4+d*0.1，
+   差 >0.01 的改正），并按 `CATEGORY_CAP` 核对「必关注 Top5」（超了就用下一名别类的换掉排最后的同类）。
 ```
 
 ### 周缓存（仅首扫）
@@ -216,25 +216,27 @@ big-news 日（Fed / 财报季 / 崩盘）list 出 18 条，按 §5.4 `🔗聚�
 **这不是采集不足，恰恰是信息量最大**——要凑满 12 就得不合并、留一堆同一事件的碎片，那才是真降质。
 判别与动作：
 - 若 `原始候选数 ≥ floor` 且 `合并压缩比高`（原始 / 独立事件 ≥1.5）且**每个 `🔗聚合事件` 标签都成立** →
-  记 **`concentrated_day`**（写进 candidates json **顶层** `"concentrated_day": true`，与 `scan_ts_ms` 同级——topic-engine §2 与 twitter-ops §3 lint 都只读这个字段，只写在简报里等于没记）：候选数按独立事件算、**不判 FAIL、正常下传**，但简报顶部标
+  记 **`concentrated_day`**（写进 candidates json **顶层** `"concentrated_day": true`，与 `scan_ts_ms` 同级——topic-engine §2 只读这个字段，只写在简报里等于没记）：候选数按独立事件算、**不判 FAIL、正常下传**，但简报顶部标
   「⚠️ 高集中度日：N 条原始合并为 M 个独立事件，未强凑 floor」。
 - 若原始候选就 < floor（真采集不足：源少 / 窗口空）→ 照常 FAIL、要求补采。
 **区别在于「合并前够不够」**：合并前够 = 集中不是缺，合并前不够 = 真缺。
 
 **5.1 纯交易数据预排除（打分前最先执行）**：单一交易事件（巨鲸爆仓 / 抄底 / 仓位反转 / 单一喊单 / 清算地图 / 技术面阈值 / 资金费率异动）且 title/one_liner 内**无叙事 layer**（宏观政策锚 / 项目生态 / KOL 冲突 / 跨源共识；**不可从同实体其他候选继承**）→ **砍**，写入 `excluded_pure_trade`（`title`+`reason`+`kept_as`），保留进简报资金流区作背景。分高也照砍。
 
-### 5.2 raw_score
+### 5.2 raw_score（热度 / 时效 / 稀缺度全流程只在这里打一次，topic-engine 直接用这三个分，不重打）
 ```
 raw_score = heat×0.50 + timeliness×0.40 + diffusion×0.10
 ```
-- **heat 5 是稀缺**：≥5 源共振 / 互动 >200K / 全网刷屏；4 = ≥3 源或 50-200K；3 = 2K-50K 或单源高质量；2 = 500-2K；1 = <500。
+- **heat 5 是稀缺**：≥5 源共振 / 浏览 >200K / 全网刷屏；4 = ≥3 源或 50-200K；3 = 2K-50K 或单源高质量；2 = 500-2K；1 = <500。
+- **持续发展的事件**：老事件有了新的、能核对的进展（新公告、新数字），按进展另立一条，`first_seen_ts_ms` 取**最早一篇报道这个进展的**，`one_liner` 写的是进展。只是价格继续同向走、或转述旧闻的不算，仍按 §5.0 的首篇算。
+- **查不到首发时间**（只有转述推、原报告哪天发的不知道）：timeliness 最多给 3，标「首发时间未知」。
 - **timeliness**：5 = <2h 且未扩散（<2h 已全网扩散最多给 4）；4 = 2-6h；3 = 6-12h；2 = 12-24h；1 = 24-48h；>48h 不入池。
 - **diffusion**（稀缺度）：5 链上独家 / 私域；4 中文 KOL <50K 粉；3 国际 KOL / 项目官号；2 二线财经媒体；1 头部通讯社 / 央行（已全网扩散）。
 - **反通胀配额**：`raw ≥4.5` 单批次 ≤2 条，超了必须拉档。顶格 4.8 一周 2-3 次正常，**天天 3 条 = 尺子坏了**。
 - **单源 BREAKING**（地缘 / 政治 / 军事 / 监管）：≥2 个相互独立信源确认才可 timeliness ≥4，否则强制 cap 3 + 标 `⚠️单源待验证`。浏览模式 firehose 来的 BREAKING 一律先按单源。
 
 ### 5.3 candidates schema
-必填：`id` / `title`(≤30字) / `one_liner`(**≤110字**含核心数字；**预算优先级：核心数字 > 事件 > 交叉信号**，放不下就砍交叉信号别砍数字) / `category`(crypto|tech|investing|macro) / `source_type` / `source_list`(main|tech|master|external) / `is_kol_target` / `first_seen_ts_ms` / **`scan_ts_ms`（= 本次 `NOW_MS`，写在 json 顶层，不是每条候选各写一份）** / `event_id`（突发模式下必填，见 §8；非突发填 `null`）/ `raw_signals`(engagement_twitter + engagement_other + diffusion_minutes + cross_source_count) / `scores` / `tags` / `schema_version`。无 `notes` 字段——交叉信号 / 风险写进 `one_liner`。
+必填：`id` / `title`(≤30字) / `one_liner`(**≤110字**含核心数字；**预算优先级：核心数字 > 事件 > 交叉信号**，放不下就砍交叉信号别砍数字) / `category`(crypto|tech|investing|macro) / `source_type` / `source_list`(main|tech|master|external) / `is_kol_target` / `first_seen_ts_ms` / **`scan_ts_ms`（= 本次 `NOW_MS`，写在 json 顶层，不是每条候选各写一份）** / `event_id`（突发模式下必填，见 §8；非突发填 `null`）/ `raw_signals`(engagement_twitter + engagement_other + diffusion_minutes + cross_source_count) / `scores`（`{heat, timeliness, diffusion, raw_score}` 四个数都要写，topic-engine 靠它们算分）/ `tags` / `schema_version`。无 `notes` 字段——交叉信号 / 风险写进 `one_liner`。
 - **`exclusive_details` 只给 BREAKING 候选**：≥2 条且分属不同类型（时间线拼图 / 量级换算 / 细节放大 / 时间巧合 / 跨语言共识），同主题撞车升 ≥3。非 BREAKING 禁加。
 - **`source_list` 按真实来源标，不准图省事全填 `external`**（复发坑）：在某条 list-Agent 输出里出现过 → 标该 list；只有真从 firehose / TG / metrics 来、未在任一 list 出现的才算 external。⚠️ **CT firehose 不是三个 list 之一 → 它来的候选一律 `external`**（曾把 7 条 CT 半导体料误标成 list 来源）。
 - **`source_handle`**（`source_list ∈ {main,tech,master}` 必填）：让它冒出来的 @用户名（不带 @，与回执 `handles` 同源）。自查 ⑪.d 交叉验：必须 ∈ 该 list 回执的 `handles`，否则 WARN。把 source_list 准确性从自律变机检。
@@ -282,9 +284,9 @@ raw_score = heat×0.50 + timeliness×0.40 + diffusion×0.10
 
 ## 7. 落盘后自查（12 项，三态 PASS / WARN / FAIL）
 
-FAIL 必须补做，**不准下传 topic-engine**。建议固化成脚本 + 一份配置（板块名 / section 标记 / list_id 集中一处），改配置即同时改模板与自查，避免三处漂移。
+FAIL 必须补做，**不准下传 topic-engine**。
 
-① `BOARDS` 板块全列（未配置记 n/a）② P0 list 标记齐（**以 `config.md` 实际配置的条数为准**；一条没配记 n/a） ③ 候选数 floor（首扫 ≥12 / 刷新 ≥7；**`concentrated_day` 按独立事件数计且已标注 = PASS**，见 §5.0）④ schema 必填完整 ⑤ 简报模板锚点未漂 ⑥ `source_list` / `is_kol_target` 已填 ⑦ **10 个 section 齐**（含 💰 资金流） ⑧ TG 审计凭证（≥1 次真实广拉）⑨ state 文件（last-refresh + history）已写 ⑩ 零废弃工具调用（只用 §2 白名单内的） ⑪ 工具调用审计（⑪.a 三栈回执齐即 PASS；⑪.d `source_handle` ∈ 回执 `handles`，WARN-only）⑫ age gate 已执行（无 >48h 陈货入池）。
+① `BOARDS` 板块全列（未配置记 n/a）② P0 list 标记齐（**以 `config.md` 实际配置的条数为准**；一条没配记 n/a） ③ 候选数 floor（首扫 ≥12 / 刷新 ≥7，短窗口刷新不设下限；**`concentrated_day` 按独立事件数计且已标注 = PASS**，见 §5.0）④ schema 必填完整 ⑤ raw_score 已用 shell 重算、与 candidates.json 一致 ⑥ `source_list` / `is_kol_target` 已填 ⑦ **10 个 section 齐**（含 💰 资金流） ⑧ TG 审计凭证（≥1 次真实广拉）⑨ state 文件（last-refresh + history）已写 ⑩ 零废弃工具调用（只用 §2 白名单内的） ⑪ 工具调用审计（⑪.a 三栈回执齐即 PASS；⑪.d `source_handle` ∈ 回执 `handles`，WARN-only）⑫ age gate 已执行（无 >48h 陈货入池）。
 
 **叙事清单维护**：T1 刷新重算评分 / T2 每日 `BOARDS` 全扫 / T3 每次扫描落盘 `$STATE_DIR/narrative-watchlist-$WEEK.json`（非清单板块满足 ≥3 KOL + 跨语言 + cluster ≥5 时累积）与 `$STATE_DIR/narrative-deathnote-$WEEK.json`（连续 4 周 <2.0；**跳周会让相邻两个文件被当成连续两周**，判 deathnote 前先核对四个 `$WEEK` 编号真的连续）/ T4 每月 1 号出审计 prompt，用户拍板增删 `BOARDS`（新增板块**必须同时写定义句**）。
 
@@ -301,8 +303,9 @@ FAIL 必须补做，**不准下传 topic-engine**。建议固化成脚本 + 一�
 
 ## 9. 信号不足 / 维护
 
-- 首扫 <12 或刷新 <7：A) 重跑首扫 B) 锁定事件走突发 C) 收窄到单一标的做深度。**禁止凑数**、禁止跳过自查直接出 candidates。
-- 工具集变化 → 先改 §2；板块 / section / list 变化 → **只改 `config.md`**（模板与自查从它派生）。新增规则只写「一句话原因 + 操作结论」，不在本文件堆版本叙事。
+- **距上次扫描不到 2 小时的刷新**：新增少是正常的，不套 7 条下限，几条就写几条，简报顶部标「⚠️ 短窗口刷新：新增 N 条」，照常下传（topic-engine 按它自己的 3 / 5 条规则降级）。
+- 首扫 <12，或 2 小时以上的刷新 <7：A) 重跑首扫 B) 锁定事件走突发 C) 收窄到单一标的做深度。**禁止凑数**、禁止跳过自查直接出 candidates。
+- 工具集变化 → 先改 §2；板块 / section / list 变化 → 板块和 list **只改 `config.md`**，section 只改 §6。新增规则只写「一句话原因 + 操作结论」，不在本文件堆版本叙事。
 
 ## 参考文件
 - `references/source-list.md` — 新闻源 / 宏观数据源清单

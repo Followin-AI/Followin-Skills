@@ -38,7 +38,7 @@ args: ticker
 - 每次调用后读 `meta.warnings`；`results` 里没有请求的标的就是没取到，别当成"数据为零"。
 - `default_fanout_fallback` 这条 warning 是提示不是错误：它说明"没指定主题，返回核心基本面集合"，数据是齐的，不要重试。
 - 如果客户端不接受数组入参（报 `-32602`），把 ticker 并进 query 串：`query="<T> 分析师评级 同行 DCF"`。
-- **财报通常盘后发布**：`metrics` 在非交易时段返回的是上一个常规收盘（`_quote_session:"regular_inactive"`），**盘后那根跳涨或跳水不在返回里**。此时 `price` 标"常规收盘"，盘后涨跌取自新闻并标"据 [来源]·盘后"，两个数分开写。`_quote_session` 不是每只都有（2026-10-08 实测 ACN、MU 的快照都没有这个字段），缺失时按 `as_of` 是否落在美东常规时段（9:30–16:00）判"实时 / 常规收盘"。
+- **财报通常盘后发布**：盘后那根跳涨或跳水不在 `price` 里，见下方"报价时点口径"。
 - **盘中运行时，日线最后一行是当天还没收盘的 K 线**（2026-10-08 实测：美东 10 点调用，第 4 路最后一行 `date` 就是当天，成交量只有平日的零头）。用它算的 1D / 5D 等动量和"至今累计"一律标"盘中"。当天这一行的 `close` 与调用 A 快照的 `price` 不一致（2026-10-08 实测 PEP 同一批调用：日线当天 125.86、快照 125.16，1D 读成 +1.72% 对 +1.16%），盘中的"最新收盘"一律换成调用 A 的 `price`，保证基本信息里的价格和动量表对得上。
 - **估值常按前收算，收盘后当晚也一样**：`ratios_ttm` / `key_metrics_ttm` / `dcf` 盘中仍按前收计算（2026-10-08 实测 PEP `dcf["Stock Price"]` 123.73 = `previousClose`，快照已是 125.16）；美东收盘后当晚也没换成当日收盘（2026-10-09 实测 LEVI 美东 21:39 调用：`ratios_ttm` PE 12.84 × 最近 4 季基本 EPS 合计 1.52 ≈ 19.51 = `previousClose`，当日收盘 19.04；同批 `dcf["Stock Price"]` 是 18.75，与两者都不同）。所以不分时段，引用 PE / PS 前先用"PE × 最近 4 季 `eps_trend` 合计"反推价格：等于 `previousClose` 就写"按前收"，等于快照 `price` 才不用标；DCF 一律写明按 `dcf["Stock Price"]` 的哪个价。
 
@@ -49,8 +49,8 @@ args: ticker
 | 位置 | 内容 |
 |---|---|
 | `results.market.snapshot[]` | price / change / previousClose / dayHigh/Low / yearHigh/Low / marketCap / exchange。**`change` 是美元变动量**，百分比自己算 `change ÷ previousClose × 100` |
-| `fundamentals.concise[].fiscal_quarters[0].earnings_surprise` | **最新一季**的 `actual_eps` / `estimated_eps` / `eps_surprise_pct` / `actual_revenue` / `estimated_revenue` / `revenue_surprise_pct` / `report_date` |
-| `fundamentals.concise[].fiscal_quarters[0].financial_statement` | 同一季的 `revenue` / `eps`（基本 EPS）/ `epsDiluted`（GAAP 稀释 EPS）/ `netIncome` / `period_end` |
+| `fundamentals.concise[].fiscal_quarters[]` 里带 `earnings_surprise` 的那个元素（多半是 `[0]`，见财报口径） | **最新一季**的 `actual_eps` / `estimated_eps` / `eps_surprise_pct` / `actual_revenue` / `estimated_revenue` / `revenue_surprise_pct` / `report_date` |
+| `fundamentals.concise[].fiscal_quarters[]` 里带 `financial_statement` 的那个元素 | 同一季的 `revenue` / `eps`（基本 EPS）/ `epsDiluted`（GAAP 稀释 EPS）/ `netIncome` / `period_end` |
 | `…macro.calendar` | 忽略：ticker 会被模糊匹配到无关事件（实测 MU 匹配成 "Fed Musalem Speech"）|
 | `…eps_trend[]` | 最近 4 季**基本** EPS（与 `financial_statement.eps` 相同，不是 GAAP 稀释；2026-10-08 实测 ACN 3.31、MU 33.36）。趋势表的 EPS 用调用 B 的 `epsDiluted` |
 | `…balance_sheet[]` / `cash_flow[]` | 最近 4 季（财报发布后 3 天内现金流不引用，见维度一）|
@@ -68,18 +68,33 @@ args: ticker
 - `stock_peers` **按代码字母序排列、没有行业字段，不保证是业务同业**（10-03 MU 给出 AMAT / ARM / CRM / CSCO / IBM，没有一家存储公司；2026-10-08 再测已换成存储同业，但混有外国代码，同一公司多地上市各占一行——GigaDevice 的 `3986.HK` 与 `603986.SS`，`mktCap` / `price` 是当地货币——Kioxia 的 mktCap 29.4 万亿是日元）。按公司名排除明显的非同业，同一公司只留一行；不要拿 `mktCap` 跨币种排序；剩下不足 3 家时写"接口同行不可靠"。
 - PEG < 0.1 或 > 10 时标"增速极端，无参考意义"。
 
-### 五条财报陷阱（判定 Beat/Miss 前必读）
+### 财报数字和报价怎么读（判定 Beat/Miss 前必读）
 
-1. **只有最新一季有"实际对预期"**。`fiscal_quarters` 只返回一季，所以"是否连续超预期"无从判断——不要从 `eps_trend` 里推。
-2. **两个 EPS 口径不同**。`earnings_surprise.actual_eps` 是分析师口径（通常是调整后），**财报口径一律取 `financial_statement.epsDiluted`（GAAP 稀释）**——`eps` 是基本 EPS，只作参考（实测 MU 分析师口径 33.42、基本 33.36、稀释 32.87，用基本 EPS 会把口径差距低估成几乎为零）。实测 NVDA 同一季分析师口径 2.22、财报口径 2.46。两者不相等时：Beat/Miss 用前者判，并标注"调整后口径"；两者**符号相反**（一正一负）时必须点明"该超预期为调整后口径，本季 GAAP 为亏损"。不要把两个序列混在一张趋势里。
-3. **缺失会伪装成 -100%**。`actual_revenue` 为 null 时，`revenue_surprise_pct` 会显示 -100——那是缺数据不是营收归零。`actual_revenue` 非 null 才读 surprise。
-4. **财报当晚或次日数据可能还没更新**。满足任一条就判"未更新"：① `earnings_surprise` 整块不存在；② `next_earnings_estimate.date` ≤ 今天，且不等于 `report_date`（说明预定的财报日已过、但这里还是上一季）；③ `next_earnings_estimate.date` 比 `report_date` 晚 150 天以上（N-163：下次财报日往往先滚到下一季，`fiscal_quarters` 还停在上一季，这时 ② 不触发；正常间隔约 3~4 个月，2026-10-08 实测 PEP 10-08 → 2027-02-02 为 117 天）。
-   三条都不满足才算已更新（2026-10-08 实测 PEP 盘前发布、美东上午 11 点调用时 `report_date` 已是 10-08，与财报日历逐项一致）。
-   未更新时按顺序回退，**不要拿上一季顶替**：
-   - **财报日历**：`metrics(query="earnings calendar", asset_type="tradfi", date_from=<财报日>, date_to=<财报日>, limit=50)`。`keywords` 对日历不起过滤作用，在返回里**按 `symbol=="<T>"` 自己筛**；不要传 `country="US"`（它按注册地过滤，会漏掉 ACN 这类爱尔兰注册的美股）。用 `epsActual / epsEstimated`、`revenueActual / revenueEstimated` 自算 surprise，标"据财报日历·基本面块未更新"。日历行和基本面块同属一个数据源（实测 MU 两者逐项一致）。
-     日历按代码字母序排，**单页 50 行常常翻不完一天**：本页没有 <T> 且 `meta.pagination` 里 `has_more` 为 true 时，带 `next_cursor` 原样重发、其余参数不变，直到找到或翻完，**最多翻 5 页**（含第 1 页；2026-10-08 用户拍板维持这个上限，不放宽），每页 1 额度（2026-10-08 实测：10-01 共 37 行，ACN 在第 1 页；09-30 超过 200 行，MU 在第 4 页；10-08 超过 250 行，PEP 在第 5 页第 6 行，第 5 页末行已排到 S 开头——T 以后的代码在这种日子翻满 5 页也到不了，直接转新闻）。同一公司的外国挂牌行（ACN 的 `0Y0Y.L`、MU 的 `MU.TO`）数字不同，只认 `symbol` 完全等于 <T> 的那行。
-   - **新闻原文**：日历翻满 5 页仍找不到 <T>，或日历里没有时，转 `news()`：先核实财报日（是否已发布、哪天发布），再取媒体原文的实际值和预期值，标来源；新闻里的预期值可能和接口口径不同（实测 MU 媒体 EPS 预期 31.52、接口 31.77），不要混算。
-5. **4 季窗口算不出同比**。最新季的去年同期不在返回里，趋势表只做环比；同比需要外部来源，别把 3 季前那季当去年同期。
+<!-- 母本:财报口径 -->
+**财报数字口径**
+
+- **按字段找最新一季，不默认 `fiscal_quarters[0]`**：`earnings_surprise`（实际对预期）和 `financial_statement`（营收、EPS）可能分在两个元素里。两块在同一元素且 `fiscal_period` 不为空才确定是同一季；分开的，对 `report_date` 和 `period_end`，对不上就不放在一起比（N-149）。
+- **两个 EPS 不是一回事**：`actual_eps` 是分析师口径（多为调整后），财报口径取 `epsDiluted`（GAAP 稀释），不取 `eps`。超预期用前者判并注明"调整后口径"；两者一正一负时必须写"本季 GAAP 为亏损"。
+- **-100% 是缺数据**：`actual_revenue` 为空时 `revenue_surprise_pct` 会显示 -100，按缺失处理。
+- **刚发的那一两天数据可能没更新**，命中任一条就当没更新，不拿上一季顶替：`earnings_surprise` 整块没有；`next_earnings_estimate.date` 已到或已过、且不等于 `report_date`；`next_earnings_estimate.date` 比 `report_date` 晚 150 天以上（跳季了，N-163）。没更新时按本文写明的回退顺序取；没写顺序就从 `news()` 取媒体或公司原文的实际值和预期值，标来源。
+- `next_earnings_estimate.date` 是预估日，距上次 `report_date` 超过 120 天的标"日期待核"。
+- 返回里只有最新一季有"实际对预期"，推不出"连续几季超预期"；最近 4 季里没有去年同期，算不出同比。
+<!-- /母本:财报口径 -->
+
+**没更新时按顺序回退**：
+- **财报日历**：`metrics(query="earnings calendar", asset_type="tradfi", date_from=<财报日>, date_to=<财报日>, limit=50)`。`keywords` 对日历不起过滤作用，在返回里**按 `symbol=="<T>"` 自己筛**；不要传 `country="US"`（它按注册地过滤，会漏掉 ACN 这类爱尔兰注册的美股）。用 `epsActual / epsEstimated`、`revenueActual / revenueEstimated` 自算 surprise，标"据财报日历·基本面块未更新"。日历行和基本面块同属一个数据源（实测 MU 两者逐项一致）。
+  日历按代码字母序排，**单页 50 行常常翻不完一天**：本页没有 <T> 且 `meta.pagination` 里 `has_more` 为 true 时，带 `next_cursor` 原样重发、其余参数不变，直到找到或翻完，**最多翻 5 页**（含第 1 页；2026-10-08 用户拍板维持这个上限，不放宽），每页 1 额度（2026-10-08 实测：10-01 共 37 行，ACN 在第 1 页；09-30 超过 200 行，MU 在第 4 页；10-08 超过 250 行，PEP 在第 5 页第 6 行，第 5 页末行已排到 S 开头——T 以后的代码在这种日子翻满 5 页也到不了，直接转新闻）。同一公司的外国挂牌行（ACN 的 `0Y0Y.L`、MU 的 `MU.TO`）数字不同，只认 `symbol` 完全等于 <T> 的那行。
+- **新闻原文**：日历翻满 5 页仍找不到 <T>，或日历里没有时，转 `news()`：先核实财报日（是否已发布、哪天发布），再取媒体原文的实际值和预期值，标来源；新闻里的预期值可能和接口口径不同（实测 MU 媒体 EPS 预期 31.52、接口 31.77），不要混算。
+
+<!-- 母本:报价时点 -->
+**报价时点口径**
+
+- 非交易时段，快照的 `price` 是**上一个常规收盘**，不是盘前盘后价，不能写成"现价"。
+- 判断看两步：有 `_quote_session:"regular_inactive"` → 最近收盘；没有这个字段（指数、外汇、小盘股，盘中连大盘股也常没有，N-157）→ 看 `as_of`（**UTC，先换成交易所当地时间**：`16:00Z` 是美东 11:00 或 12:00，不是收盘），落在**当天该交易所常规时段内**才算实时（美股美东 9:30–16:00，不含 16:00 整；港 / 日 / 韩 / 台按当地），其余一律最近收盘（`^VIX` 见下条）。
+- 写法：实时写"截至 HH:MM"，收盘写"MM/DD 收盘"。`^VIX` 夜里也在走，`as_of` 可能晚于其他指数（N-150）：晚于上一个收盘就写"截至 HH:MM"，不当成昨收。
+- 快照的 `change` 是**美元变动量**，涨跌幅自己算 `change ÷ previousClose`，而且它说的是 `price` 那一天的涨跌，不是盘后的。
+- 盘前盘后价只看 `extendedHoursQuote` 的买卖价（盘中不返回这个字段），没有时可以引新闻里的成交价并标"据 X·盘后"，不引新闻里的涨跌百分比；和常规收盘分开写。
+<!-- /母本:报价时点 -->
 
 ## 执行步骤
 
@@ -111,10 +126,23 @@ args: ticker
 - `signal()` **必须显式传 `categories`**——只传 ticker 返回空，照扣额度（N-113）。多类一起传仍只计 1 次额度。
 - 第 7 路 `limit` 按类分别生效，**用 50 不用 20**：内部人一份申报会拆成很多行，20 行只覆盖一两个月（2026-10-08 实测 MU 的 CEO 一份 Form 4 拆成 16 行，20 行只回溯到 08-21；50 行回溯到 07-10）。返回可能超出工具输出上限被写进本地文件（含 13F 时实测约 7 万字符），用脚本解析。
 - **KOL 先筛 `symbol=="<T>"`，再按 `source_url` 去重**：kol_call 不按标的过滤（实测查 MU 返回 20 行，只有 5 行是 MU，其余 15 行是别的票，有的原帖根本没提 MU），一条推文还会拆成多个标的的多行。tradfi 喊单样本薄、方向偏多（N-100），只报条数和话题，不报多空比。喊单上游只覆盖最近约一天，一律写"近一日"。**返回里整个没有 `kol_call` 这一类**，就是近一日没有该标的的喊单（2026-10-08 实测 ACN：请求里带了 kol_call，返回里只有其他类，`status:"ok"`、无 warning；N-166），写"近一日无喊单"，不要当接口失败重试。
-- **内部人只认 Form 4**：卖出 = `S-Sale`，买入 = `P-Purchase`；`F-InKind` / `G-Gift` / `A-Award` / `M-Exempt` 和 Form 3 不计。带 `_chamber` 字段的是议员交易，单列。覆盖区间按返回里最早的 `transactionDate` 写；不足 3 个月时写"覆盖 MM-DD 起"，不要写成"近 3 个月"。
+<!-- 母本:内部人 -->
+**内部人口径**
+
+- **一只票只查一次**：`limit=50`，不传 `time_range`（对内部人不生效，合查时还会让别的类整类消失），不翻页、不按申报编号读整份——翻页和整份读的都是 2026-11-07 起停更的存档（N-195）。单只票和喊单放在同一次查（`categories=["kol_call","insider_trading"]`），行数按类分别算，不多花额度；一次查多只票时 50 行是大家共用的，后面的票会被挤掉，所以内部人不能多只合查。ETF 没有内部人申报。
+- **只算主动买卖**：`formType` 为 4 或 4/A 的 `P-Purchase`（买）和 `S-Sale`（卖）；行权、授予、扣税、赠与（M-Exempt / A-Award / F-InKind / G-Gift）和 Form 3 不算，`include_in_effective:false` 的行不算。按 `transactionDate` 只留近 90 天（按美东日期数），议员行同样。
+- **起点写实际的**：返回按交易日倒序、满 50 行截断（2026-12-31 核 14 份返回，全部如此），所以公司内部人行里最早的 `transactionDate` 记为 X。X 晚于 90 天前就写「X 以来」，否则写「近 90 天」；「没有买入」也只对这段成立。
+- **不写精确股数**：只写谁、买还是卖、几个交易日、大概金额量级（写「至少约」），不按行数写「N 笔」，不拿前后两份申报的持股差推算。
+- **联合申报先合并**：夫妻或关联实体会把同一笔各报一次；交易日、股数、价格、申报后持股四项都相同的行算一笔，再往下判。
+- **疑似代扣单独说**：满足任一条写「疑似代扣 / 行权」，不当看空证据：① 同一人卖出当天或前 2 个交易日内（中间的周末假日也算）有行权 / 归属行（M 开头），且卖出股数不超过行权股数（同一笔行权通常占两行，按 M 行合计的一半算；分几天卖的按先后扣，前面卖掉的部分不能再抵后面的）；② 两位高管同一天的成交价完全相同。只有扣税行（F 开头）不算——税已经用股票抵掉，之后再卖就是主动卖；同一天卖、价格只是相近的也不算，写「同日多人卖出，原因不明」。卖出日离 X 不到 3 天的，行权行可能刚好被截掉，写「无法判断是否行权后卖出」。
+- **统一买入单独说**：同一天 ≥3 人以同一价格买入，写「疑似持股计划」，不当看多证据（2026-12-31 实测 TSM：一天 30 人同价，每人几十股）。
+- **议员另起一句**：没有 `formType`、有 `disclosureDate` 的行是国会议员（`_chamber` 字段时有时无，不能靠它认），方向看 `type`（Purchase / Sale 开头），金额只有区间，写「X 日交易、Y 日披露」；先核对 `assetDescription` 是本公司，再看 `assetType`：只有 `Stock` 算买卖股票；公司债（Corporate Bond）、期权（Stock Option，返回里没写看涨还是看跌）另外写明，不计入买卖笔数。
+- 只有议员行、一条 Form 4 都没有，多半是外国发行人，写「外国发行人无 Form 4」；有 Form 4 但没有主动买卖，写「<上面定的时段>无主动买卖申报」。
+- 写到卖出结论时带一句「内部人数据有缺行，仅供参考」（N-187）。
+<!-- /母本:内部人 -->
 - **不使用 13F**（与社群 c4 / c6 一致，第 7 路不传 `institutional`）：季末后头几周会切到申报还没交齐的新季度，持仓与变化率都不可靠（N-152 / N-166；2026-10-08 实测 ACN 已切到 09-30，只剩 1 家且持股 0，同时 MU 仍是 06-30；`*_change_percent` 全为 0 而 `shares_change` 不为 0；同一机构出现两行）。报告里不写机构持仓。
 - 研报的 `subject_reports` 是专题报告，`mention_reports` 只是别的报告里提到它；`subject_reports` 为空时不能说"有机构专题覆盖"。研报库比公开新闻晚 1~4 天，财报前瞻常落在 7 天之外，所以窗口用 30 天（实测 MU 7 天 0 篇、30 天专题 1 篇提及 9 篇）；输出区分"财报前 / 财报后"。
-- 研报卡按日期倒序、每页最多 10 张，首页可能一张专题都没有：按 `next_cursor` 往后翻，直到卡片早于 30 天或没有下一页，再统计专题与提及；只看首页不能下"无专题覆盖"的结论（N-142）。
+- 研报**只看首页、不翻页**：卡片按日期倒序、每页最多 10 张，写成"最近 N 张里专题 X 篇、仅被提及 Y 篇"。首页可能一张专题都没有，这时写"最近 N 张里没有专题"，**不能写"无专题覆盖"**（N-142）；`has_more:false` 时才是 30 天全部。要完整的研报分歧走 `Research Reader/research-desk`。
 - 新闻摘要里的价格数字可能被截断（实测出现"settling at $1"），价格一律以 metrics 为准。
 
 **Batch 3：宏观背景（按行业）**
@@ -136,7 +164,7 @@ args: ticker
 
 #### 维度一：财报表现
 
-用 `earnings_surprise` 判定（先过上面的陷阱 3 和 4）：
+用 `earnings_surprise` 判定（先过上面的"财报数字口径"）：
 ```
 EPS：    Beat = eps_surprise_pct > +2%；Miss = < −2%；其余 In-line
 营收：   Beat = revenue_surprise_pct > +2%；Miss = < −2%；其余 In-line
@@ -221,9 +249,9 @@ EV/EBITDA: X.X | 自由现金流收益率: X.X%  [财报发布后 3 天内写"�
 - 维持 / 上调 / 下调各几家，列出上调和下调的机构与日期
 
 ### 🧭 信号面
-- 内部人: [覆盖区间（最多近 3 个月）内 Form 4 主动买入 / 卖出笔数与金额]；议员交易另列
+- 内部人: [X 以来谁在主动买 / 卖、几个交易日、大概量级]；议员交易另列
 - KOL（近一日）: [按本标的筛选并去重后 N 条；主要话题；没有就写"近一日无喊单"]
-- 机构研报: [专题报告 N 篇 / 仅被提及 N 篇；最新催化与主要保留意见]
+- 机构研报: [近 30 天最近 N 张里：专题 X 篇 / 仅被提及 Y 篇；最新催化与主要保留意见]
 
 ### 📰 媒体覆盖（近 2 周，相关报道 N 篇）
 情绪判断（Claude 推断）: [偏正面 / 中性 / 偏负面]

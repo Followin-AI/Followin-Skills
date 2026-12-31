@@ -12,9 +12,9 @@ filter_tweets.py — Stock KOL Watch Step 3 固化脚本（framework v1.6）
         /path/to/tool-results/mcp-followin-twitter-1781087*.txt
 
 行为（实战定型）:
-  - 递归扫 JSON 找 tweet 对象（有 text/full_text + createdAt/created_at 即算）
-  - 每个文件按 author.userName 多数票识别主账号（并行调用顺序可能错位）
-  - 只保留: 主账号本人 + createdAt >= cutoff + 去重（**跨文件共享 seen**，同账号被重试/
+  - 递归扫 JSON 找 tweet 对象（有 text + created_at 即算）
+  - 每个文件按 author.screen_name 多数票识别主账号（并行调用顺序可能错位）
+  - 只保留: 主账号本人 + created_at >= cutoff + 去重（**跨文件共享 seen**，同账号被重试/
     分页成多个 dump 时不重复；无 tweet id 的源退回 作者+时间+正文 指纹，不会静默丢推）
   - 每条输出: UTC + 本地双时间戳 + [RT @x]/[QT @x: 摘要]/[reply]/[⚠️截断] 标记 + 原推 URL + 正文
     （本地时区默认取本机；跨时区跑用 --tz-offset 8 --tz-label SGT 显式指定）
@@ -26,8 +26,8 @@ filter_tweets.py — Stock KOL Watch Step 3 固化脚本（framework v1.6）
   - stderr 打印 digest 字符数与账号数，并直接给出是否外包（Step 3：≥8 个账号或 ≥25K 字符 → 派 reader）+ 每账号 in-window 计数（直接喂 Step 2 覆盖表）；
     空 dump 单列，提示查账号状态；窗口跨本地 0 点时按本地日期分列条数（拆日报用）
   - 2026-12-20 起 twitter 上游换成 TwtAPI，返回改成扁平 results[]（snake_case 字段）：
-    读入后先过同目录 tw_compat.py 转回旧字段名（userName / createdAt / url …），
-    并剔掉混进推文列表的账号资料记录；新旧两种 dump 都能喂。
+    脚本直接读新字段（screen_name / created_at …），并剔掉混进推文列表的账号资料记录。
+    12-20 以前的旧格式 dump 不再支持（兼容层 tw_compat.py 已于 2026-12-30 删掉）。
   - [显示截断]：dump 的 meta.warnings 带 local_display_truncated（"showing 20/N fetched"）
     = 上游这一页取到 N 条、只显示 20 条，被省掉的 N−20 条翻页也拿不回 → stderr 按账号汇总，
     覆盖表照实写「省掉 ≤N−20 条」（整页的数，不一定都在窗口内），条数一律是下限；同一页重试多份 dump 按 next_cursor 只计一次
@@ -44,7 +44,7 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from tw_compat import display_truncation, is_compact, next_cursor, to_legacy_tweets_payload  # noqa: E402
+import re
 
 DT_FORMATS = (
     "%a %b %d %H:%M:%S %z %Y",       # X API classic
@@ -95,7 +95,8 @@ def find_tweets(obj, out, in_tweet=False):
 
 
 def author_of(t):
-    return (t.get("author") or {}).get("userName") or t.get("screen_name")
+    a = t.get("author") or {}
+    return a.get("screen_name") or a.get("userName") or t.get("screen_name")
 
 
 def local_day(d, offset_hours):
@@ -181,16 +182,15 @@ def process_file(path, cutoff, seen):
     except (OSError, json.JSONDecodeError) as e:
         print(f"  !! {path}: {e}", file=sys.stderr)
         return None, [], None
-    process_file.last_truncation = display_truncation(data)
-    # 页键：同一页重试多次 dump 出来时，丢条数只算一次（next_cursor 相同 = 同一页）
-    process_file.last_page_key = next_cursor(data)
-    if is_compact(data):
-        recs = data.get("results") or []
-        process_file.last_users_only = bool(recs) and not any(
-            isinstance(x, dict) and "text" in x for x in recs)
-        # 2026-12-20 起的新格式（扁平 results[]）→ 转成旧 results[0].data.tweets 结构，meta 原样保留；
-        # 账号资料记录（没有 text）在这一步被剔掉
-        data = to_legacy_tweets_payload(data)
+    meta = (data.get("meta") or {}) if isinstance(data, dict) else {}
+    for w in meta.get("warnings") or []:
+        m = re.search(r"showing (\d+)/(\d+) fetched", str(w.get("message", "") if isinstance(w, dict) else w))
+        if m:
+            process_file.last_truncation = (int(m.group(1)), int(m.group(2)))
+            break
+    process_file.last_page_key = (meta.get("filters_applied") or {}).get("next_cursor")
+    recs = data.get("results") if isinstance(data, dict) else None
+    process_file.last_users_only = bool(recs) and isinstance(recs, list) and not any(isinstance(x, dict) and "text" in x for x in recs)
     verb = dump_verbosity(data)
     cap = CAPS.get(verb)
     tweets = []
@@ -217,7 +217,7 @@ def process_file(path, cutoff, seen):
         text = (t.get("text") or t.get("full_text") or "").strip()
         tid = t.get("id") or t.get("id_str") or t.get("rest_id") or t.get("tweet_id")
         url = t.get("url") or t.get("twitterUrl") or (
-            f"x.com/{main}/status/{tid}" if tid else "(无 tweet id)")
+            f"https://x.com/{main}/status/{tid}" if tid else "(无 tweet id)")
         rows.append((cd, text, mark_of(t, cap), url))
     rows.sort(key=lambda r: r[0])
     # 本文件里该账号最早一条（含窗口外）——调用方按账号跨文件取最小值判断回溯是否够
@@ -336,7 +336,7 @@ def main():
               f"（cutoff={cutoff.strftime('%Y-%m-%dT%H:%M:%SZ')}）：", file=sys.stderr)
         for name, first_dt in warns:
             print(f"  ⚠️ @{name}: 已拉到的最早一条 {first_dt.strftime('%Y-%m-%dT%H:%M:%SZ')} 仍晚于 cutoff"
-                  f" → 用 meta.filters_applied.next_cursor 同一 user_id 再拉一页，连同已有 dump 一起重跑本脚本"
+                  f" → 用 meta.filters_applied.next_cursor 再拉一页（其余参数不变），连同已有 dump 一起重跑本脚本"
                   f"（翻页返回空数组 = 已到底，这条告警可忽略；N-91：has_next_page 不可信。"
                   f"翻页只把窗口往前推，被显示截断省掉的那些仍补不回）", file=sys.stderr)
 

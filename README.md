@@ -21,11 +21,11 @@ Skills trigger in both **Chinese and English**, and answer in whichever language
 | **[`Premarket Tracker/`](./Premarket%20Tracker/)** | 1 standalone skill | US-stock premarket watchlist tracking — scheduled or immediate reports based on tickers, positions, and timezone |
 | **[`Crypto Watchlist Tracker/`](./Crypto%20Watchlist%20Tracker/)** | 1 standalone skill | Twice-daily crypto watchlist tracking — events, market/technical data, KOL calls, and trader positions at 09:00/21:00 |
 | **[`Feed Manager/`](./Feed%20Manager/)** | 1 skill | **Reads the stock accounts you follow, so you stop forgetting what they said.** Every day their tweets become a brief, then get filed into a running note per ticker and per sector — "who was bullish at $85 three weeks ago" takes five seconds. Trades you report get logged with a *why* and dated review prompts. Three checks catch silent gaps: an account never pulled, a pull that didn't reach far enough back, something pulled but never written down. **No number goes in without a source** (incl. a [folder README](./Feed%20Manager/)) |
-| **[`Research Reader/`](./Research%20Reader/)** | 5 skills | Which ticker to read, then reading sell-side research on it — can you trust the call, how far, what date to watch next, who else gets pulled in (incl. a [folder README](./Research%20Reader/) and [sample outputs](./docs/研报投研台样张.md)) |
-| **[`Twitter Workflow/`](./Twitter%20Workflow/)** | 7 skills | Daily Twitter ops for a crypto/macro/US-stock content account — scan → topic → draft → engage → review, MCP-driven, human confirms every publish (incl. a [folder README](./Twitter%20Workflow/)) |
+| **[`Research Reader/`](./Research%20Reader/)** | 2 skills | Which ticker to read, then reading sell-side research on it — can you trust the call, how far, what date to watch next, who else gets pulled in (incl. a [folder README](./Research%20Reader/) and [sample outputs](./docs/研报投研台样张.md)) |
+| **[`Twitter Workflow/`](./Twitter%20Workflow/)** | 6 skills | Daily Twitter ops for a crypto/macro/US-stock content account — scan → topic → draft → engage → review, MCP-driven, human confirms every publish (incl. a [folder README](./Twitter%20Workflow/)) |
 | **[`references/`](./references/)** | 4 files | Shared single-source-of-truth: official routing primer, MCP usage rules & known issues, agent prompts, post style |
 
-Everything is plain Markdown. There is no build step and no runtime dependency beyond the MCP server.
+Everything is plain Markdown with no build step. A few skills ship or embed small standard-library Python 3 scripts that do the arithmetic; where a client cannot run code, most of them describe a manual fallback.
 
 ---
 
@@ -72,7 +72,10 @@ Restart your client after editing.
 
 ```bash
 cp "Base Skill"/*.md ~/.claude/commands/
+mkdir -p ~/.claude/references && cp references/*.md ~/.claude/references/
 ```
+
+Don't skip the second line: skill 01 (multi-agent analysis) reads `~/.claude/references/01_agent-prompts.md` at run time and stops at the scoring step without it. The other skills look up known MCP issues in the same folder.
 
 Skills are written in Claude Code's slash-command format (YAML frontmatter + Markdown body). They drop straight into Claude Code and OpenCode. For Cursor / Windsurf / Cline, copy each body into that tool's native rule format — the Markdown is fully portable.
 
@@ -116,7 +119,7 @@ Numbered in recommended onboarding order — 01 is the deepest dive, 06 the ligh
 
 ### 01 — Multi-Agent Stock Analysis
 
-19 virtual analysts (8 legendary investors + 5 modern masters + 6 quant analysts) score independently, a risk manager constrains position size, and a portfolio manager makes the call — 21 agents total. Modeled on the ai-hedge-fund architecture. Its 13-call sequence (plus paging for insider filings and research) covers the full official due-diligence orchestration. Analyst personas live in [`references/01_agent-prompts.md`](./references/01_agent-prompts.md).
+19 virtual analysts (8 legendary investors + 5 modern masters + 6 quant analysts) score independently, a risk manager constrains position size, and a portfolio manager makes the call — 21 agents total. Modeled on the ai-hedge-fund architecture. Its 11-call sequence (plus paging for insider filings and research) covers the full official due-diligence orchestration. Analyst personas live in [`references/01_agent-prompts.md`](./references/01_agent-prompts.md).
 
 ### 02 — US Stock Earnings Report
 
@@ -148,7 +151,7 @@ Doing this by hand means first sifting the numbers for genuine beats, then readi
 transcript — 40,000+ words apiece — for lines like "backlog into next year", "capacity can't keep up",
 "pricing still has room". Nobody gets through more than a handful a quarter.
 
-**No ticker required — it goes and finds them.** Two discovery legs (most-active board + recent earnings
+**No ticker required — it goes and finds them.** Two discovery legs (earnings calendar + recent earnings
 coverage) → verify how far each actually beat → read the full transcript for the best few →
 **only names clearing both the numbers gate and the language gate make the list**.
 
@@ -185,14 +188,14 @@ Give the skill a crypto watchlist and timezone. At 09:00 and 21:00 it refreshes 
 Automation-capable clients create or update two recurring tasks; other clients run one report immediately. Each successful run compares against the previous report and surfaces only meaningful changes. Install:
 
 ```bash
-cp -R "Crypto Watchlist Tracker/crypto-watchlist-tracker" ~/.codex/skills/
+mkdir -p ~/.codex/skills && cp -R "Crypto Watchlist Tracker/crypto-watchlist-tracker" ~/.codex/skills/
 ```
 
 See [`Crypto Watchlist Tracker/README.md`](./Crypto%20Watchlist%20Tracker/) for usage.
 
 ---
 
-## Research Reader (5 skills)
+## Research Reader (2 skills)
 
 **You hold a ticker and want to know what the sell-side actually thinks of it.**
 
@@ -203,26 +206,24 @@ and reading five reports for it costs you an afternoon.
 
 | # | Module | What it does |
 |---|---|---|
-| **r0** | Coverage Radar | **The discovery leg — needs no ticker.** "Who is the sell-side writing about this week" on a true 7-day window (default), with cumulative contrast and a mandatory subject/mention probe so you don't walk into r1 empty-handed |
-| **r1** | Cross-Source Readout | A report says "$350 target" — should you believe it? Collides the call against street consensus, price action, KOL/insider positioning, and last quarter's actuals. No buy/sell — three answers only: **which price to anchor, what kind of selloff this is, what would change your mind.** |
-| **r2** | Caveat Audit | Ignores the conclusion, audits its foundation: was this analyst research or **management talking on a non-deal roadshow**? Is that benchmark chart measured or modeled? What does the report itself admit doesn't reconcile? |
-| **r3** | Catalyst Timeline | Future checkpoints named inside reports — product ramps, competitor events, financing dates. **None of these exist in a public earnings calendar.** Bucketed by precision; vague stays labeled vague. |
-| **r4** | Supply-Chain Read-Through | Where other people's reports place your ticker — who mentions it, as beneficiary or casualty, **and why**, plus **who else on that chain just got repriced**. Measured: one INTC query also yielded UMC's target raised 87%, VSMC 55%. |
+| **r0** | Coverage Radar | **The discovery leg — needs no ticker.** "Who is the sell-side writing about this week" on a true 7-day window (default), with cumulative contrast; checks whether the leaders have dedicated reports only when you ask |
+| **research-desk** | Single-ticker research reading | One data pull, one section per question (say "run all" for all four):<br>**① Cross-check** — should you believe a "$350 target"? Collides it with street consensus, price action, KOL/insider positioning and last quarter's actuals. Three answers only: which price to anchor, what kind of selloff this is, what would change your mind<br>**② Caveats** — audits the foundation: analyst research or **management talking on a roadshow**? Measured or modeled? What doesn't reconcile?<br>**③ Catalysts** — future checkpoints named inside reports, **not found in a public earnings calendar**; vague stays labeled vague<br>**④ Supply chain** — where other people's reports place your ticker, **and who else on that chain just got repriced** |
 
-Once you've run r1 (3–12 credits), **r2 and r3 reuse its research-report results for free**; r4 uses different parameters, so it can't reuse them and costs another 1–5 credits. A full pass on one ticker costs about 4–17 credits. Install:
+Credits: ① usually 3–12, ② 1–10, ③ 1–4, ④ 1–5. Running all four costs the same as ①, and follow-up questions reuse what was already pulled. Install:
 
 ```bash
-cp "Research Reader"/*.md ~/.claude/commands/
+mkdir -p ~/.claude/commands && cp "Research Reader/r0_coverage-radar.md" ~/.claude/commands/
+mkdir -p ~/.claude/skills && cp -R "Research Reader/research-desk" ~/.claude/skills/
 ```
 
-⚠️ **It won't pick stocks for you** — every skill needs a ticker to start. For discovery use the Earnings Screener or the Divergence Scan.
+⚠️ **research-desk won't pick stocks for you** — it needs a ticker to start. Not sure which one? Run r0 first, or use the Earnings Screener or the Divergence Scan.
 ⚠️ Reports come back 10 to a page, and the skills page through up to a cap. **Unless the output says it paged to the end, read "N institutions think X" as a floor, not the street.**
 
 Full write-up in **[`Research Reader/README.md`](./Research%20Reader/README.md)**; real sample outputs from one live INTC run in **[`docs/研报投研台样张.md`](./docs/研报投研台样张.md)**.
 
 ---
 
-## Twitter Workflow (7 skills)
+## Twitter Workflow (6 skills)
 
 **Daily Twitter operations for a crypto/macro/US-stock content account.** Turns the daily grind — scan sources → pick topics → draft → engage → weekly review — into a pipeline: data pulled live from Followin MCP, decisions run on preset rules, **drafts stop at final copy — you press publish**.
 
@@ -233,8 +234,7 @@ Full write-up in **[`Research Reader/README.md`](./Research%20Reader/README.md)*
 | **topic-engine** | "今天发什么" | Topics → writable angles, scored on timeliness/differentiation/credibility. **Layer-B check**: pulls benchmark accounts' recent tweets — did they already post your angle? (cut or re-angle if so). |
 | **tweet-composer** | "帮我写推文" | Drafts: single / thread / long-form-to-thread. Char budget, 6-dimension fact-check, pre-publish gate. |
 | **engagement** | "看看我评论区" | Both directions — **Outbound** comments on high-engagement posts, **Inbound** triages your own comment section. |
-| **performance-review** | "这周数据怎么样" | Weekly review: industry baseline, north-star, content-type effectiveness, hit/miss attribution; files top posts into a content vault. |
-| **competitor-watch** | "竞对在发什么" | Benchmark-account monitoring — learn their moves, see where you sit. |
+| **performance-review** | "这周数据怎么样" / "竞对在发什么" | Weekly review: industry baseline, north-star, content-type effectiveness, hit/miss attribution; files top posts into a content vault. Also covers benchmark-account monitoring. |
 
 Install (skill directories, not commands):
 
@@ -245,7 +245,7 @@ cp -rn "Twitter Workflow/skills/"* ~/.claude/skills/    # -n = don't clobber sam
 ⚠️ **No Twitter list?** `config.md` ships an example public list to get you running, but it's an *example not a default* (~17% off-topic content, ownership not yours) — swap in your own after one test run.
 ⚠️ **Fills stop the pipeline.** On first "跑一轮" it detects the template config and halts, telling you what to fill — you don't need to memorize the config table.
 
-Full write-up in **[`Twitter Workflow/README.md`](./Twitter%20Workflow/README.md)**. Five of the seven (trend-scout / topic-engine / tweet-composer / performance-review / engagement) carry end-to-end live-run records (N-47~N-58); twitter-ops and competitor-watch are orchestration-level and have no independent N-series record yet in [`references/followin-mcp-caveats.md`](./references/followin-mcp-caveats.md).
+Full write-up in **[`Twitter Workflow/README.md`](./Twitter%20Workflow/README.md)**. Five of the six (trend-scout / topic-engine / tweet-composer / performance-review / engagement) carry end-to-end live-run records (N-47~N-58); twitter-ops is orchestration-level and has no independent N-series record yet in [`references/followin-mcp-caveats.md`](./references/followin-mcp-caveats.md).
 
 ---
 
@@ -267,7 +267,7 @@ Three checks run automatically, because the ways this goes wrong are all silent.
 Install (skill directory, not a command):
 
 ```bash
-cp -rn "Feed Manager/skills/"* ~/.claude/skills/
+mkdir -p ~/.claude/skills && cp -rn "Feed Manager/skills/"* ~/.claude/skills/
 ```
 
 ⚠️ **Zero-config trial**: say "run a quick brief on these 5 accounts" with the built-in starters — nothing is written to disk. ⚠️ The 5 starters lean semiconductors with **no bear voice**; add 1–2 skeptics before real use — an all-bull roster is the most dangerous blind spot.
@@ -307,13 +307,13 @@ Similar-sounding requests go to different skills:
 | `earnings screener` / `财报季扫描` | [Earnings Season Screener](./Earnings%20Screener/earnings-season-screener.md) (standalone) | **No-ticker discovery**; a named ticker routes to Base Skill 02 |
 | `Premarket watchlist` / `每天盘前跟踪我的自选` | [Premarket Tracker](./Premarket%20Tracker/premarket-watchlist-automation.md) (standalone) | Watchlist + positions + recurring or immediate premarket report |
 | `Crypto watchlist report` / `每天早晚跟踪我的自选币` | [Crypto Watchlist Tracker](./Crypto%20Watchlist%20Tracker/) (standalone) | Crypto watchlist + project events + market/technical data + KOL/trader signals + 09:00/21:00 updates |
-| `Can I trust this target` / `研报解读` | [r1 Cross-Source Readout](./Research%20Reader/r1_cross-source-readout.md) | Report call + four-way collision; "what does the report say" routes to c3 |
-| `Is this report solid` / `基准是谁` | [r2 Caveat Audit](./Research%20Reader/r2_research-caveat-audit.md) | Audits the foundation, never restates the conclusion |
-| `What catalysts are next` / `接下来盯什么` | [r3 Catalyst Timeline](./Research%20Reader/r3_catalyst-timeline.md) | Report-named checkpoints; "when does X report earnings" does **not** route here (use `next_earnings_estimate`; the earnings calendar is back but partial — caveats N-114) |
+| `Can I trust this target` / `研报解读` | [research-desk ① Cross-check](./Research%20Reader/research-desk/SKILL.md) | Report call + four-way collision; "what does the report say" routes to c3 |
+| `Is this report solid` / `基准是谁` | [research-desk ② Caveats](./Research%20Reader/research-desk/SKILL.md) | Audits the foundation, never restates the conclusion |
+| `What catalysts are next` / `接下来盯什么` | [research-desk ③ Catalysts](./Research%20Reader/research-desk/SKILL.md) | Report-named checkpoints; "when does X report earnings" does **not** route here (use `next_earnings_estimate`; the earnings calendar is back but partial — caveats N-114) |
 | `Who is long SNDK` / `谁在做 SNDK` · `钱在挤哪` | [Live Position Diligence](./Trader%20Diligence/live-position-diligence.md) | Real-money perp positions + trader track record, with six gates (ghost-position filter first). **Not** a copy-trade ledger |
-| `Who is the sell-side covering` / `谁被研报提得最多` | [r0 Coverage Radar](./Research%20Reader/r0_coverage-radar.md) | **No-ticker discovery** for research; default 7d window + cumulative contrast, mandatory subject/mention probe, no direction |
+| `Who is the sell-side covering` / `谁被研报提得最多` | [r0 Coverage Radar](./Research%20Reader/r0_coverage-radar.md) | **No-ticker discovery** for research; default 7d window + cumulative contrast, no direction |
 | `Gold macro` / `黄金宏观` | 05 Gold Dashboard | Asset-specific macro score (gold) |
-| `Where do other reports place my ticker` / `产业链读穿` | [r4 Supply-Chain Read-Through](./Research%20Reader/r4_supply-chain-readthrough.md) | Cross-ticker mentions + who else on the chain got repriced |
+| `Where do other reports place my ticker` / `产业链读穿` | [research-desk ④ Supply chain](./Research%20Reader/research-desk/SKILL.md) | Cross-ticker mentions + who else on the chain got repriced |
 | `run KOL watch` / `跑一下 KOL` | [Feed Manager](./Feed%20Manager/README.md) | Your own roster → daily brief + running archive. Market-wide KOL chatter routes to c4; real-money positions to Trader Diligence |
 | `CPI impact` / `CPI 影响` | *(no dedicated skill)* | Indicator interpretation is model-native — the model calls `metrics`+`news` directly; the FRED series dictionary lives in the caveats reference (Appendix A) |
 

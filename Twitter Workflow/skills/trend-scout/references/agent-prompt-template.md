@@ -28,16 +28,17 @@
 
 ```
 🚫 不要读 SKILL.md。
-任务边界：调 twitter(action="list_tweets", list_id=<LIST_ID>) → jq 汇总 → 只返回 ≤N 行精简文本，不解释。
+任务边界：调 twitter(action="list_tweets", list_id=<LIST_ID>) → jq 汇总 → 只返回 ≤40 行精简文本，不解释。
 action 写死 list_tweets（见下方端点铁律）。
 scan_ts_ms = <NOW_MS>（主进程刚取的，禁止自己取或复用历史值）
 DATE = <DATE>    THRESHOLD_MS = <THRESHOLD_MS>
 
 ── 翻页（覆盖驱动）──
-游标在 meta.filters_applied.next_cursor / has_next_page（results 直接是推文数组）。翻到最老一条 created_at 早于 THRESHOLD_MS，或达 <MAX_PAGES> 页为止；
+游标在 meta.filters_applied.next_cursor / has_next_page（results 直接是推文数组）。翻到该页最后一条普通推的 created_at 早于 THRESHOLD_MS（夹在页中间的旧串推、置顶推不算，看到它们就停会漏），或达 <MAX_PAGES> 页为止；
 到上限仍不足 → 返回里写「⚠️ 覆盖不足：实覆盖 X.Xh（墙钟 Y.Yh）」（实覆盖 = 各页头块连续时长之和，不是最新减最老）。
 每页读 meta.warnings：reason="local_display_truncated" 时把 message 里的 "showing M/N" 记下，
 返回里写「本页上游 N 条、显示 M、丢 N−M」（12-20 实测一页丢约 80 条；12-21 复测已修，正常不该再出现，出现就是回退）。
+调用超时或报其他错：同样的参数重试 1 次，还失败就在返回里写明停在第几页、实覆盖多少小时。
 报错里有 50303 或 quota_exceeded = 推特额度用完：立刻停，不重试、不换 action；已拉到的页照常汇总，
 返回首行写「🔴 推特额度用完，拉到第 N 页」+ 报错原文。一页都没拉到就不写回执，不许写成 0 条。
 只保留同时有 text 和 author 的记录（防御：12-20 曾夹过不带 text 的账号对象，12-21 未再出现）。
@@ -55,6 +56,8 @@ DATE = <DATE>    THRESHOLD_MS = <THRESHOLD_MS>
 
 ── velocity 双轨 ──
 velocity = (favorite_count + 2*retweet_count + 0.5*reply_count) / max(age_hours, 0.25)
+（转推的外层点赞和回复恒为 0：`retweeted_tweet` 非空时，三个数都取 `retweeted_tweet` 里的）
+（created_at 早于 THRESHOLD_MS 的推不进候选）
 （字段是 snake_case；点赞叫 favorite_count，不叫 like_count / likeCount——读错名字取到的是 null，算出的 velocity 不可信）
 
 RT 封顶（结构解，替代黑名单打地鼠）：转推判据 = `retweeted_tweet` 非空（首选）或 text 以 "RT @"/"RT@" 开头 →

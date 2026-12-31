@@ -11,26 +11,15 @@ args: ticker(可选·模式①) / trader(可选·模式②，服务端不支持�
 
 **这张表最扎眼的三个数字——净方向、胜率、盈亏比——恰好是最会骗人的三个。散户的眼睛正好落在那儿。本 Skill 不复述它们，只把它们钉住。**
 
-> **版本**：v1.7 ｜ 最近实跑 2026-10-08 ｜ 历次变更见 [`CHANGELOG.md`](../CHANGELOG.md)
+> **版本**：v2.0（统计改由内嵌脚本做）｜ 最近实跑 2026-12-30 ｜ 历次变更见 [`CHANGELOG.md`](../CHANGELOG.md)
 >
 > 🔒 **本文样例中的交易员已脱敏**（`T1`/`T2`…；`T3` 与 `T3′` 是同一人的两个显示名）。数字、评级、`rating_reason` 均为实测原值未改。
 > **运行时输出会显示真实昵称**——那是用户自己查询的数据；本文档是公开教材，故不写死可指认的人。
 >
 > ⚠️ 本文所有 ⚠️ 与阈值都是实测结果或明确标注的拍脑袋值，不是推断。MCP 行为会变。
-> 通用红线与 `trader_position` 全部已知坑见 [`references/followin-mcp-caveats.md`](../references/followin-mcp-caveats.md) 的 **N-59a~i** 与新增的 **N-59j~s**，本文内联的是镜像，冲突以该文件为准。
+> 通用红线与 `trader_position` 全部已知坑见 [`references/followin-mcp-caveats.md`](../references/followin-mcp-caveats.md) 的 **N-59 系列**，冲突以该文件为准。
 >
-> **隔一段时间再用，先花两分钟自查这 8 条**：
-> ① **逐组全扫**（不是只看最大那组）：比较每组 `long.count`:`short.count` 的方向与 `net_direction` → **任一组不一致 = N-59j 仍在**。
->    ⚠️ 2026-08-03 实测：BTC 组 6:1 且 `net_direction=long`（**一致**），只看它会误判已修；真正复现的是 CXMT 组（3:1 偏多 → 报 `short`）
-> ② 找一组 `long.count == short.count` **且无人双向**的 → `agreement` 报 `unknown` = N-59r 的平局规则仍在（N-59k 已于 2026-10-12 并入 N-59r：`unknown` 的成因是可计票的人打平，双向持仓者只是弃权，不会单独让它退化）
-> ③ 手算某组 `long.notional` 之和 vs `gross_notional_value_usd` → 对不上且差额等于某行 `entry_price` = N-59l 回归（2026-10-12 确认已修并归档，工具描述也写明 "entry_price is never used as notional"；这条只防回归）
-> ④ 全榜找 `event_time` 最旧的一仓，看 `action` 有无 `close`、`is_active` 是否仍为 `true` → 仍 true 且无 close = **N-59m 幽灵仓风险仍在**（本批 33% 的仓位 ≥3 天未动）
-> ⑤ 比对同一次返回里各人的 `summary_refreshed_at` → 出现跨天差异 = N-59p 仍在（**别用 `as_of` 当时间锚**）
-> ⑥ 找一组 `positions_without_notional == positions_returned` 的，看 `net_direction` → 报 `"balanced"` = N-59q 仍在
-> ⑦ 按显示名分组，看有没有**同名但 profile 指纹不同**的两行 → 有 = N-59s 仍在（**别当渲染重复合掉**）
-> ⑧ 同一调用分别带 `limit=3` 与 `limit=50` 拉一次，比较人数最多那组的 `active_trader_count` → 前者变小 = **rollup 仍按截断后的行重算**，`limit=50` 必须保留
->
-> 📌 **2026-10-08 复测结果**（测试端实跑，**正式端 2026-10-08 复核一致**）：①④⑤⑥ 仍在（BTC 组 4:3 偏多报 `short`、ETH 组 3:1 偏空报 `long`；`actions.close` 10 组全 0；12 人里 11 人 `summary_refreshed_at` 停在前一天；ZEC 组全 null 报 `balanced`）· ③ **触发条件出现但未污染**（ETH 组两条 null 名义都带 `entry_price`，rollup 未加进去）· ②⑦ 本批无双向持仓、无同名，不可测 · ⑧ 仍在
+> 接口行为自查清单移到 [`references/skill-self-checks.md`](../references/skill-self-checks.md)（给维护者用，日常运行不用跑）。
 
 ## 参数
 
@@ -41,309 +30,199 @@ args: ticker(可选·模式①) / trader(可选·模式②，服务端不支持�
 
 ## 两种模式
 
-| 模式 | 触发 | 回答的问题 | 调用 |
+| 模式 | 触发 | 回答的问题 | 脚本参数 |
 |---|---|---|---|
-| **① 标的视角**（默认）| 给 ticker，或都不给 | 这只票**谁在做**／现在钱在挤哪些票 | 1 额度 |
-| **② 交易员视角** | 给人名 | **这个人**在做什么、值不值得跟 | 1 额度（同一次全榜，本地过滤）；敞口只是**榜内可见下界**（见下）|
+| **① 标的视角**（默认）| 给 ticker，或都不给 | 这只票**谁在做**／现在钱在挤哪些票 | 无 |
+| **② 交易员视角** | 给人名 | **这个人**在做什么、值不值得跟 | `--who <名字>` |
 
-> ⚠️ **不要说「仓位实时」**——它是**事件驱动**的：有人动了才有新事件。实测 2026-08-01（周六）**全榜最新事件在 6.2 小时前，三次拉取逐字节相同**。
-> ⇒ 卡头一律写「**最后事件：<最新 event_time>**」，让用户自己判断新旧，别替他下「实时」这个结论。
+两种都是 1 额度。三条边界必须写进产出：
 
-> ### ⛔ 模式② 的硬约束，必须写进产出
->
-> **服务端按人名查询不生效**（N-59e）：实测 `query="T1 交易员仓位 trader position"` 返回的是**完整热门榜**，与空关键词一致，**零过滤**。人名不是可路由维度。
-> 2026-10-08 复测仍成立，且**放进 `keywords` 也一样**：`keywords=["<人名>"]` → `filters_applied.keywords:null`、`status:"ok"`、无 warning，原样返回全榜；`query="<人名> trader positions"` 同样零过滤。
->
-> ⇒ 只能**拉全榜再本地过滤**，因此：
-> - ✅ **在榜的人**：可做完整尽调（跨标的敞口 / 对冲 / 战绩 / 三分类）
-> - ❌ **不在榜的人**：拿不到任何数据。措辞只能是「**当前榜上没有他**」，**绝不能说「他没有仓位」**——两者不是一回事。
-> - ⚠️ 榜本身很小（实测 13 人；2026-10-08 为 5 组 / 16 仓 / 12 人），且**日内会变**（N-59d）。"这次没查到"不代表"下次也没有"。
-> - 🔴 **在榜的人，看到的也只是他在榜内那几组的仓**（2026-10-08 实测，正式端 2026-10-08 复核）：「全榜」**每次只回 5 个标的组**（`limit=50` 也一样），组的入选随 `asset_type` 和 `sort_by` 变——不带 asset_type 是 BTC/ETH/NEAR/INTC/ZEC，`asset_type="crypto"` 换出 XRP，`"tradfi"` 是 INTC/AVGO/RKLB/NVDA/AAPL，`sort_by="amount"` 又用 XRP 换掉 ZEC。
->   实测某 tier A 交易员在不带 asset_type 的榜上只有 BTC 空 $164万，**另一条 XRP 空 $75万（占他已标名义的 31%）只在 crypto 榜或单查 XRP 时出现**；某美股交易员在该榜上只有 INTC 一仓，`tradfi` 榜上是 **4 仓**（另 3 仓 AVGO/RKLB/NVDA）。
->   ⇒ 「跨标的总敞口」一律写「**榜内可见 $X（下界）**」，并在【口径】注明拉了哪几张榜；**不能写成"他的总敞口"**。
->   📌 **模式② 默认只拉这一张榜（1 额度），不补拉 `crypto` / `tradfi` 榜**（2026-10-08 拍板）。补拉能多看到一些但仍不是全量，换不来"总敞口"这个结论，不值 +2 额度。
-> - 💡 **榜外线索**（2026-10-08 拍板）：`profile.summary` 散文有时会提到榜上没有的仓位（实测某员 summary 写着 *"active XRP short … BTC short"*，而不带 asset_type 的榜上只有 BTC）。**可以列出来当线索，但必须标「摘要提及、未核实、可能偏旧」**（散文比结构化字段旧，N-59h），**不进敞口计算、不进排名、不当持仓写**。用户要核实时由他点名标的再单查。
-
-**模式② 相对模式① 多给四样东西**（都是单标的视角结构性看不到的）：
-
-| | 为什么标的视角看不到 | 实测 |
-|---|---|---|
-| **跨标的总敞口**（榜内可见下界）| 每个组只显示他在这一只上的仓 | T1 $380万 分散在 BTC + ETH + SNDK **三个组**；榜外的仓看不到（见上） |
-| **是否对冲** | 组内只表现为"多空各一条"，看不出是同一个人 | T1 ETH 多 $155万 + 空 $95.7万 |
-| **显示名归一** | 组与组之间名字可能不同（闸②）| T3 = T3′，真实敞口 $251万 |
-| **能力圈三分类** | **上游无此字段**（N-59o）| 见闸④ 第 6 项 |
-
-## 为什么需要这些闸
-
-`profile` 把战绩算好了直接给——这正是危险所在。**用户看到的和数据真正说的，在下面每一行都不一样**：
-
-| 用户看到 | 数据真正说的 | 闸 |
-|---|---|---|
-| `is_active: true` + $451万 的最大敞口 | **人早就清仓了**——平仓事件不回流，旧仓位永远挂着（T5实测，上游 bot 交叉验证）| **闸①** |
-| 两个不同的交易员名字 | **同一个人**——profile 逐字段相同，连刷新时间戳都是同一秒（T3 / T3′实测）| **闸②** |
-| `net_direction: "short"` | **7 人做多、1 人做空**——只是那 1 个人的仓位约等于 7 人之和（BTC 实测）| 闸③ |
-| `agreement.ratio: 0` | 不是"没有共识"，是**有人同时持多空两腿，字段算不动了**（ETH 实测）| 闸③ |
-| `胜率 98% · 盈亏比 5510` | 55 笔里只输过极小的一笔——**盈亏比越离谱，说明亏损样本越少，不是实力越强**（T1实测）| 闸④ |
-| `胜率 100% · 净赚 846 万` | **2 笔**。系统自己标的是 `unrated`（T6实测）| 闸④ |
-| 战绩数字 | 是**日快照**，而仓位是实时的（N-59i）；且 **`as_of` 不是刷新时间——各人 `summary_refreshed_at` 实测差 2 天**（N-59p）| 闸⑤ |
+- **仓位是事件驱动，不是实时**：有人动了才有新事件。卡头写「最后事件：<时间>」，不写「实时」。
+- **不能按人名查**（N-59e）：`query` 和 `keywords` 放人名都零过滤，只能拉全榜本地筛。没找到只能说「**当前榜上没有他**」，⛔ 不能说「他没有仓位」。
+- **全榜每次只回 5 个标的组**，组的入选随 `asset_type` / `sort_by` 变。所以他的敞口一律写「**榜内可见 $X（下界）**」，不能写成总敞口。模式② 只拉这一张榜，不补拉别的（2026-10-08 拍板）。`profile.summary` 提到榜外仓位时可列为线索，标「摘要提及、未核实、可能偏旧」，不进敞口。
 
 ---
 
-## 执行流水线（1 额度）
-
-📌 **调用形态（2026-10-01 对生产端实测，取代旧"数组参数全域被拒、不传 categories 即 fanout 四类"）**：显式传 `categories=["trader_position"]`，标的放 `keywords` 数组，**`limit=50` 必带**（2026-10-08 补，理由见下）。只返回 `results.trader_position` 一类，1 额度。
+## 第一步 · 取数（1 额度）
 
 ```
-signal(categories=["trader_position"], limit=50)                                            # 全榜（5 组窗口）
-signal(categories=["trader_position"], keywords=["<TICKER>"], asset_type="crypto", limit=50)  # 单标的（模式①）· 加密标的（BTC/ETH/SOL/HYPE 等）
-signal(categories=["trader_position"], keywords=["<TICKER>"], asset_type="tradfi", limit=50)  # 单标的（模式①）· 股票/HIP-3 永续
-                                                      #   混合或拿不准 → 省略 asset_type（两类都返，客户端再筛）；
-                                                      #   crypto 与 tradfi 分批（N-59g）
-signal(categories=["trader_position"], limit=50)      # 模式② 也走这一个 —— 服务端不支持按人查（N-59e），
-                                                      #          拉全榜后在客户端按归一后的交易员过滤
+signal(categories=["trader_position"], limit=50)                                              # 全榜、模式②
+signal(categories=["trader_position"], keywords=["<TICKER>"], asset_type="crypto", limit=50)  # 单标的·加密
+signal(categories=["trader_position"], keywords=["<TICKER>"], asset_type="tradfi", limit=50)  # 单标的·股票/HIP-3；拿不准就不传 asset_type
 ```
 
-> 🔴 **为什么 `limit=50` 必带（2026-10-08 实测，正式端 2026-10-08 复核）**：
-> - `limit` 管的是**每组返回几条仓位**，默认 10；不传 `sort_by` 时组内按 **tier → `profile_confidence`** 排（A 在前，D / P 在后）⇒ 一组超过 10 人时，**先被截掉的正是 D / P 档——本 Skill 要主动顶出的避雷位**。
-> - 更糟的是 **`symbol_rollup` 按截断后的行重算，不是按全组**：同一时刻 BTC 组 `limit=50` 为 7 人、4 多 3 空、`agreement long/4/0.571`；`limit=3` 变成 **3 人**、2 多 1 空、`long/2/0.667`；`limit=1` 时 ETH 组只剩一条无名义的空单，rollup 直接吐 `balanced`（N-59q 被截断人为制造出来）。**rollup 没有任何字段提示自己被截过。**
-> - ⇒ 每组 `positions_returned == limit` 时视为**可能被截断**，在【口径】里写明。
-> - `sort_by="amount"` 只改组内顺序与**入选哪 5 组**，不改 rollup；本 Skill 自己按人聚合排序，不必传。
+- 🔴 **`limit=50` 必带**：默认每组只回 10 条且按评级从高到低排，先被截掉的正是该避雷的 D / P 档；组汇总也按截断后的行重算，没有任何提示。
+- ⛔ 不传 `time_range` 剔旧仓：剔了谁看不出来，组汇总也跟着变。
+- 单标的查不到返回 `status:"degraded"` + `no_match`，说明此刻榜上没有，不是调用写错。韩股类代码（SKHX / SKHYNIX）单查会被改写成底层代码而查空，拉全榜再筛。
+- 客户端不接受数组入参（报 `-32602`）时退回 `query="<TICKER> positions"`。
 
-> ⚠️ **三条实测备注（2026-10-01）**：
-> - 旧 query 串写法 `signal(query="trader positions")` / `signal(query="<TICKER> positions", asset_type=…)` 仍然可用，返回与上面逐字相同（实测 BTC / CRCL），可作客户端不接受数组入参（报 `-32602`）时的回退。**现在只返 `trader_position` 一类**——旧版提醒的"另外三类照样会来"已不再发生。
-> - **单标的查不到时不是返回空组，而是 `status:"degraded"` + `no_match`**（实测 MU / SNDK）。这只说明此刻榜上没有该标的的活跃仓，不是调用写错。
-> - **HIP-3 代码会被解析成底层股票代码而查空**：全榜里的 `SKHX`（`underlying_symbol:"000660.KS"`）单独查时 keywords 被解析成 `000660.KS`，返回 `no_match`。这类标的只能拉全榜后在客户端按 `symbol` 筛。2026-10-08 复测仍成立：`keywords=["SKHYNIX"]` → 改写成 `000660.KS` → `no_match`。而全榜只有 5 组，HIP-3 标的不进这 5 组时**两条路都看不到**。
+## 第二步 · 跑脚本
 
----
+把返回的 JSON 存成文件（客户端已经自动落盘的直接用那个文件；要自己抄的，可以删掉 `summary`、`history_data_note` 这类散文字段，**数字和时间一个都不能改**），下面的脚本存成 `dd.py`，跑：
 
-## 闸① · 陈旧：先过滤幽灵仓，再读任何数字
+```bash
+python3 dd.py 返回.json              # 模式①
+python3 dd.py 返回.json --who 名字   # 模式②
+```
 
-🔴 **这是唯一一道必须在读数之前跑的闸**——它决定后面所有闸作用在哪些行上。
+**人数、金额、占比、剔除、能力圈、红旗一律照脚本输出写，不要自己重算，也不要引用服务端的 `net_direction` / `long.count` / `agreement`。**
 
-**问题**：`close` 事件不回流,交易员清仓后 **MCP 仍返回其旧仓位且 `is_active` 恒 `true`**（N-59m）。
+```python
+import json, sys, datetime as D
+from collections import defaultdict
+# 用法: python3 - 文件.json [更多文件] [--who 名字] [--now 2026-10-08T09:00:00Z] [--limit 50]
+a = sys.argv[1:]; opt = {"--who": None, "--now": None, "--limit": "50"}
+for k in list(opt):
+    if k in a: i = a.index(k); opt[k] = a[i+1]; del a[i:i+2]
+T = lambda s: D.datetime.fromisoformat(s.replace("Z", "+00:00"))
+now = T(opt["--now"]) if opt["--now"] else D.datetime.now(D.timezone.utc)
+usd = lambda v: ("-" if v < 0 else "") + (f"${abs(v)/1e4:,.1f}万" if abs(v) >= 1e4 else f"${abs(v):,.0f}")
+days = lambda t: max(0, (now - t).total_seconds() / 86400)
+ALIAS = {"^GSPC": "SP500", "GC=F": "XAU", "SI=F": "XAG", "CL=F": "CL", "NG=F": "NG", "SKHX": "000660.KS", "SKHYNIX": "000660.KS"}
+def norm(s): s = ALIAS.get(s, s) or ""; return s[4:] if s.startswith("1000") and s[4:].isalpha() else s
+seen, G = set(), {}
+for f in a:
+    d = open(f, encoding="utf-8").read()
+    for _ in range(7):   # 客户端落盘时可能包着 [{type,text}] / {"content"|"result":…} 外壳
+        if isinstance(d, str):
+            try: d = json.loads(d)
+            except ValueError: sys.exit(f"读不懂 {f}：不是 JSON，多半是报错文本：{d[:120]}")
+        elif isinstance(d, list) and d and isinstance(d[0], dict) and "text" in d[0]: d = d[0]["text"]
+        elif isinstance(d, dict) and "results" not in d and ("content" in d or "result" in d): d = d.get("content") or d.get("result")
+        else: break
+    if not isinstance(d, dict) or "results" not in d: sys.exit(f"读不懂 {f}：没有 results")
+    for g in ((d.get("results") or {}).get("trader_position") or {}).get("top_trader") or []:
+        q = G.setdefault(g["symbol"], {"roll": g.get("symbol_rollup") or {}, "pos": []})
+        for p in g.get("positions") or []:
+            pr = p.get("profile") or {}; o = pr.get("overall") or {}; n = o.get("n_trades") or 0
+            # 认人：战绩指纹相同才是同一个人；没成交记录的指纹说明不了问题，退回用名字
+            who = (n, o.get("net_pnl_usd"), pr.get("summary_refreshed_at")) if n else (p.get("trader"), pr.get("summary_refreshed_at"))
+            key = (who, g["symbol"], p.get("direction"), p.get("event_time"), p.get("notional_value_usd"), p.get("leverage"))
+            if key in seen: continue
+            seen.add(key)
+            q["pos"].append({"who": who, "name": p.get("trader") or "?", "sym": g["symbol"], "und": p.get("underlying_symbol") or g["symbol"],
+                "dir": p.get("direction"), "act": p.get("action"), "usd": p.get("notional_value_usd"), "lev": p.get("leverage"),
+                "t": T(p["event_time"]) if p.get("event_time") else None, "pr": pr})
+G = {s: g for s, g in G.items() if g["pos"]}
+if not G: sys.exit("没有持仓记录：当前榜上没有，不等于没有仓位")
+allp = [p for g in G.values() for p in g["pos"]]
+last = max(p["t"] for p in allp if p["t"])
+# 闸① 陈旧
+weekend = any((now - D.timedelta(days=i)).weekday() >= 5 for i in range(4)); old3 = 0
+for g in G.values():
+    top = max((p["t"] for p in g["pos"] if p["t"]), default=None)
+    for p in g["pos"]:
+        if not p["t"]: p["stale"] = "没有事件时间"; continue
+        r = []; ag = days(p["t"]); old3 += ag >= 3
+        if days(top) >= 3: r.append("整组都旧")
+        if (top - p["t"]).total_seconds() >= 2*86400: r.append("比组内最新落后≥2天")
+        if ag >= 3 and not weekend: r.append("≥3天未动")
+        p["stale"] = "、".join(r); p["hint"] = "≥3天未动但跨周末，没剔" if ag >= 3 and not r else ""
+# 闸② 认人
+names, tag = defaultdict(set), defaultdict(set)
+for p in allp: names[p["who"]].add(p["name"]); tag[p["name"]].add(p["who"])
+multi = {n: sorted(w, key=str) for n, w in tag.items() if len(w) > 1}
+def label(p):
+    n = min(names[p["who"]]); w = multi.get(n); return n + (f"#{w.index(p['who'])+1}" if w and p["who"] in w else "")
+for p in allp: p["id"] = label(p)
+live = [p for p in allp if not p["stale"]]
+print(f"调用时刻 {now:%Y-%m-%d %H:%M}Z 周{'一二三四五六日'[now.weekday()]}｜最后事件 {last:%m-%d %H:%M}Z｜{len(G)} 组 {len(allp)} 仓 {len({p['who'] for p in allp})} 人｜≥3天未动 {old3}/{len(allp)}" + ("（近3天含周末，单凭这一条不剔）" if weekend else ""))
+if len(a) and any(len(g["pos"]) >= int(opt["--limit"]) for g in G.values()): print("⚠️ 有组返回条数到了 limit，可能被截断")
+for w, ns in names.items():
+    if len(ns) > 1: print("已合并显示名：" + " = ".join(sorted(ns)))
+for n in multi: print(f"同名不同账户：{n} 拆成 {len(multi[n])} 个")
+print("\n[剔除·待核]（只能写「≥N天未观测到变动，可能已平仓」）")
+for p in allp:
+    if p["stale"]: print(f"  {p['id']} {p['sym']} {p['dir']} {usd(p['usd']) if p['usd'] is not None else '金额缺'} {p['lev']}x · {days(p['t']) if p['t'] else 0:.1f}天 · {p['stale']}")
+if all(not p["stale"] for p in allp): print("  无")
+if not opt["--who"]:
+    print("\n[各组]（剔除后；人数按人算，双向的人两边都不计）")
+    for s, g in G.items():
+        L = [p for p in g["pos"] if not p["stale"]]; R = g["roll"]
+        if not L: print(f"  {s}: 整组待核"); continue
+        by = defaultdict(set)
+        for p in L: by[p["id"]].add(p["dir"])
+        n = lambda d: sum(v == {d} for v in by.values()); both = [k for k, v in by.items() if len(v) > 1]
+        v = [p for p in L if p["usd"] is not None]; tot = sum(p["usd"] for p in v); lo = sum(p["usd"] for p in v if p["dir"] == "long")
+        t = f"  {s}: {len(by)}人 多{n('long')}:空{n('short')}" + (f" 双向 {'、'.join(both)}" if both else "")
+        if not v: t += f"｜平台未提供金额，只报人数和杠杆（{'/'.join(str(p['lev'])+'x' for p in L)}）"
+        else:
+            b = max(v, key=lambda p: p["usd"]); t += f"｜已标金额 {usd(tot)}，多{lo/tot*100 if tot else 0:.0f}%:空{100-lo/tot*100 if tot else 0:.0f}%" + (f"｜最大单仓 {b['id']} {b['dir']} {usd(b['usd'])} 占{b['usd']/tot*100:.1f}%" if len(v) > 1 and tot else "")
+            if len(v) < len(L): t += f"｜另 {len(L)-len(v)} 仓无金额，按金额的方向不可信"
+            hd = "平" if n("long") == n("short") else "多" if n("long") > n("short") else "空"; ad = "多" if lo*2 > tot else "空"
+            if hd != "平" and hd != ad and len(v) == len(L): t += f"｜⚠️按人数偏{hd}、按金额偏{ad}"
+        if len(L) < len(g["pos"]): t += f"｜（服务端没剔旧仓，写的是 {(R.get('long') or {}).get('count')}:{(R.get('short') or {}).get('count')}）"
+        print(t)
+P = defaultdict(list)
+for p in live: P[p["who"]].append(p)
+if opt["--who"]:
+    ids = {p["who"] for p in allp if opt["--who"].lower() in p["name"].lower()}
+    if not ids: sys.exit(f"\n当前榜上没有 {opt['--who']}（不能写成他没有仓位）")
+    P = {w: P.get(w, []) for w in ids}
+known = lambda L: sum(p["usd"] or 0 for p in L)
+grand = known(live)
+rank = sorted(P.items(), key=lambda x: -known(x[1]))
+print("\n[按人]（榜内可见，敞口是下界）" + (f" 前三人占 {sum(known(L) for _, L in rank[:3])/grand*100:.0f}%" if grand and len(rank) > 3 and not opt["--who"] else ""))
+def rec(x):
+    n = x.get("n_trades") or 0
+    if not n: return "0笔"
+    t = f"{n}笔 净{usd(x.get('net_pnl_usd') or 0)}"
+    return t + (f" 胜率{x.get('win_rate_pct')}% 盈亏比{'∞' if x.get('pnl_ratio_infinite') else x.get('pnl_ratio')}" if n >= 10 else "（<10笔不给百分比）")
+for w, L in rank:
+    q = next(p for p in allp if p["who"] == w); pr = q["pr"]; o = pr.get("overall") or {}; m = pr.get("last_30d") or {}; tier = pr.get("tier") or "—"
+    miss = sum(p["usd"] is None for p in L); fl = []
+    if tier == "D": fl.append("D档·系统性亏损")
+    if tier == "C": w = (pr.get("rating_reason") or "").lower(); fl.append("C档" + ("·接近打平" if "breakeven" in w else "·近30天转亏被降档" if "downgraded" in w else ""))
+    if tier == "P": fl.append("P档·样本不足或不可验证")
+    if tier == "—": fl.append("未评级，不报战绩")
+    if tier == "A" and (o.get("n_trades") or 0) < 20: fl.append(f"A档只建立在{o.get('n_trades') or 0}笔上")
+    if o.get("pnl_ratio_infinite"): fl.append("零亏损，盈亏比不可验证")
+    for k, x in (("累计", o), ("近30天", m)):
+        if (x.get("pnl_ratio") or 0) > 100: fl.append(f"{k}盈亏比{x['pnl_ratio']:g}：亏损样本太少，不是强")
+    F = {norm(x) for x in pr.get("focus_symbols") or []}; C = {norm(x) for x in pr.get("caution_symbols") or []}; seg = []
+    for p in sorted(L, key=lambda p: -(p["usd"] or 0)):
+        k = {norm(p["sym"]), norm(p["und"])}; bad = pr.get("status") == "available" and (k & C or p["pr"].get("current_symbol_caution"))
+        c = "弱项·名单矛盾" if bad and k & F else "弱项" if bad else "擅长" if k & F else "陌生"
+        if bad: fl.append(f"正在做自己的弱项 {p['sym']}")
+        if (p["lev"] or 0) >= 10: fl.append(f"{p['sym']} {p['lev']}x" + ("·陌生区+高杠杆" if c == "陌生" else ""))
+        seg.append(f"{p['sym']} {p['dir']} {usd(p['usd']) if p['usd'] is not None else '金额缺'} {p['lev']}x {c} {days(p['t']):.1f}天" + (f"（{p['hint']}）" if p["hint"] else ""))
+    dd = defaultdict(set)
+    for p in L: dd[p["sym"]].add(p["dir"])
+    for s, v in dd.items():
+        if len(v) > 1:
+            z = [p for p in L if p["sym"] == s]
+            if all(p["usd"] is not None for p in z): x = sum(p["usd"] * (1 if p["dir"] == "long" else -1) for p in z); fl.append(f"{s} 多空同持，净{'多' if x > 0 else '空'}{usd(abs(x))}")
+            else: fl.append(f"{s} 多空同持，净额算不出")
+    print(f"  {q['id']}｜{tier}｜{usd(known(L))}" + (f"（下界，另 {miss} 仓无金额）" if miss else "") + ("" if L else "（仓位全部待核）"))
+    print(f"    仓位: {'；'.join(seg) or '无'}")
+    print("    战绩: 未评级，不报" if tier == "—" else f"    战绩: 累计 {rec(o)}｜近30天 {rec(m)}｜截至 {(pr.get('summary_refreshed_at') or '?')[:10]}｜{pr.get('rating_reason') or ''}")
+    if fl: print(f"    红旗: {'；'.join(dict.fromkeys(fl))}")
+    if not C: print("    盲区: 他的弱项名单是空的，「做自己弱项」这条永远不会触发")
+rf = defaultdict(set)
+for p in allp:
+    if (not opt["--who"] or p["who"] in P) and p["pr"].get("summary_refreshed_at"): rf[p["pr"]["summary_refreshed_at"][:10]].add(p["id"])
+if rf:
+    lo = min(rf); print(f"\n[战绩口径] 截至 {lo}" + ("" if len(rf) == 1 else "｜各人不同步：" + "；".join(f"{k} {len(v)}人" + (f"（{'、'.join(sorted(v))}）" if len(v) <= 2 else "") for k, v in sorted(rf.items()))))
+```
 
-> **实测反例（2026-08-01）**：上游实盘监控 bot 显示「T5 当前无持仓」，而 MCP 同日仍返回其 SNDK **$254万** + SKHY **$197万** 两仓，`is_active:true`、`action:"add"`、无任何平仓痕迹。
-> **这两仓合计 $451万，是当次全榜的名义第一大敞口（占 38%）**——不过滤就会把幽灵仓写成"最大的钱"。
+## 第三步 · 读懂它剔了什么、标了什么
 
-### 判据（三条并联，命中任一即标「待核」）
-
-| # | 判据 | 实测 |
+| 闸 | 脚本做了什么 | 为什么、怎么写 |
 |---|---|---|
-| ① 绝对陈旧 | `now − event_time ≥ 3 天` | T5 SNDK 3.7 天 / SKHY 3.6 天 ✅（08-01）|
-| ② 组内落后 | 该仓 `event_time` 比所在组 `symbol_rollup.latest_event_time` 落后 **≥2 天** | 落后 3.7 / 2.9 天 ✅（08-01）|
-| **③ 组整体陈旧**（2026-08-03 新增）| **该组自己的 `symbol_rollup.latest_event_time` 距今 ≥3 天** → **整组标待核** | CXMT 组 3.15 天 · XYZ100 组 3.26 天 ✅（08-03）|
+| ① 剔旧仓 | 三条命中任一就剔：≥3 天未动；比组内最新落后 ≥2 天；整组最新一条都 ≥3 天前。近 3 天含周末时，单凭第一条不剔 | 平仓不会回流到榜上，`is_active` 永远是 true（N-59m）：实测全榜最大的 $451 万早已清仓。⛔ 只能写「**≥N 天未观测到变动，可能已平仓**」，不能说他持有、也不能说他已平。3 天 / 2 天是拍的，未回测 |
+| ② 认人 | 笔数 + 净利 + 刷新时间都相同 → 同一人（名字不同也合并）；不同 → 两个人（名字相同也拆开） | 不合并，"谁的钱最大"会排错；拆开的要写「**同名两个账户**」，否则读者以为是重复（N-59n / N-59s） |
+| ③ 方向 | 按人数数多空，双向的人两边都不计；另给按金额的比例和最大单仓 | 实测 7 人做多、1 人做空，服务端报的净方向是空，因为那 1 仓约等于其余之和（N-59j）。**两个口径都写**，相反时点名是谁压的。单仓占比在这张小榜上普遍 >40%，**命中不算发现**，值得写的是那个人还有没有别的红旗 |
+| ④ 战绩 | 红旗：D / C / P / 未评级、A 档 <20 笔、零亏损、盈亏比 >100、做自己的弱项、杠杆 ≥10x | 盈亏比越离谱说明亏损样本越少，不是越强。<10 笔不给百分比。评级会因一笔交易跳档，当次读数而已。`rating_reason` 是系统写的白话解释，跟着数字一起放。`profile_confidence` 可以带一句「系统可信度 x/5」，不计分 |
+| ④ 能力圈 | 弱项（在 `caution`）→ 擅长（在 `focus`）→ 都不在是陌生；同时在两个名单里标「名单矛盾」 | ⛔ 陌生只能写「**系统对他在这个标的上没有判断**」，不能写「他不擅长」。该顶出来的是「陌生 + 高杠杆」 |
+| ⑤ 时间 | 按各人 `summary_refreshed_at` 给出战绩截至日，日期不同就列出来 | ⛔ 不用 `as_of`：它对所有人都写拉取日，会把两天前的战绩标成今天（N-59p）。不写「当前」。`summary` 散文里的数字比结构化字段旧，只当定性描述 |
+| ⑥ 金额缺失 | 金额缺的仓不进合计，标「下界」；整组都缺时只报人数和杠杆 | 服务端会把「没数据」渲染成 `balanced`（N-59q）。⛔ 不能写「多空平衡」「无敞口」，也不能按 $0 把这个人沉到榜尾 |
 
-### 🔴 为什么必须有第三条：判据 ② 存在结构性失明
+标的本身没有公开价格（未上市、合成指数，如 CXMT、XYZ100）是另一回事：只在额外调 `metrics` 取价时才看得出（请求了但返回里没有那一行），写「该标的无公开价格源」。
 
-**「组内落后」是相对组内最新算的，所以整组一起冷掉时它恒等于抓不到。**
+<details><summary>没法跑脚本时</summary>
 
-2026-08-03（周一）实测：
-
-| 组 | 组龄 | 组内 4/3 仓的绝对陈旧命中 | 组内落后命中 |
-|---|---|---|---|
-| CXMT | **3.15 天** | 4/4 全中 | **仅 1 条** |
-| XYZ100 | **3.26 天** | 3/3 全中 | **0 条** |
-
-⇒ 若照 v1.3 写的「跨周末则以组内落后为主」执行，**XYZ100 整组会被判为"新鲜"，而它整组 3.26 天没动过**。判据 ③ 正是补这个洞。
-
-> ⚠️ **3 天 / 2 天都是拍的，仅有本批断层支撑，未回测**。
-> 🔴 **周末/假期会整体推高「距今」，阈值须按交易日理解**：2026-08-01（周六）复测，正常在场的 T1 已达 **42 小时**未动、T3′ 达 **24.9 小时**——**周一再跑会有一批正常仓位挤进 2–3 天区间**。
-> ✅ **2026-08-03（周一）实测坐实了这个预言，而且比预期更狠**：绝对陈旧命中率 **33% → 65%**（13/20 仓）。**该闸在周一基本没有区分力。**
-> ⇒ 命中绝对陈旧时，**先看是不是跨了周末**；跨周末则**以判据 ③「组整体陈旧」为主**（不是 ②，理由见下），并在产出里注明当日是周几与命中率。
-> 📌 但本批断层很干净：**陈旧簇 3.0–4.8 天、活跃簇 ≤1.8 天，中间无任何仓位**——切点是数据自己给的。
-> ✅ **方向是确定的**：`close` 不回流 + `is_active` 恒 true ⇒ **不设闸就必然把幽灵仓当真实敞口**。本批 21 仓中 **7 仓（33%）命中，涉及名义 $486万（40%）**。
-> ✅ **2026-10-08（周四）复测，断层依旧干净**：16 仓中 3 仓命中绝对陈旧（**6.1 / 8.1 / 11.1 天**），其余全部 **≤1.94 天**；`actions.close` 10 个组全为 0、`is_active` 全 true。其中一条是 BTC 组 tier D、**40x** 的空单（$40万，6.1 天未动）——不剔除它，BTC 组按人数是 4:3，剔除后是 3:2。
-> ⛔ **不用 `time_range` 做服务端剔旧**（2026-10-08 拍板）：`time_range="2d"` 确实能把这几条陈旧仓挡在返回外，但**组汇总按过滤后的行重算**——被剔掉的人从 `active_trader_count` 和 `agreement` 里一起消失，读者看不到"剔了谁"。且**有没有警告看运气**（正式端 2026-10-08 复核）：全榜 + `limit=3` 返回 `status:"partial"`（*"candidate limit reached before full time-window coverage could be proven"*）；单查 BTC + `limit=50` 则 `status:"ok"`、无任何 warning，BTC 组静默从 7 人变 5 人（两条陈旧仓被剔），`agreement` 从 `long/4/0.571` 变成 `long/3/0.6`。闸① 一律**客户端判、单独列出**，不交给服务端。
-
-### 处置
-
-- 命中的仓位**标「待核」并排除出敞口排名**，但**不删除**——单独一行列出。
-- ⛔ **措辞两头都不能说死**：只能写「**≥N 天未观测到变动，可能已平仓**」；不能说"他持有 X"（可能已平），也不能说"他已平仓"（MCP 侧无证据）。
-
-## 闸② · 姓名归一：不要用 `trader` 字符串当主键
-
-实测「**T3**」（BTC 组）与「**T3′**」（SKHY 组）**profile 逐字段完全相同**——149 笔 / 净利 3,095,063 / PF 2.56 / 焦点与弱项数组逐项一致，**连 `summary_refreshed_at` 都是同一秒**（N-59n）。
-
-**不归一的后果**：该员真实敞口 **$251万** 会被拆成 $206万 + $45万 两个人，**"谁的钱最大"排名直接失真**。
-
-→ **按 profile 指纹归一**：`overall.n_trades` + `overall.net_pnl_usd` + `summary_refreshed_at` 三元组相同即判同一人。归一后在产出里注明"已合并显示名 A/B"。
-
-### 🔴 但必须**双向**执行——同名也可能是两个人（N-59s，2026-08-04 新）
-
-实测同一份返回里**两种病同时存在**：
-
-```
-BTC 组「T3」出现两次，profile 完全不同：
-  #1  tier "A"  · overall 151 笔 · 净利 3,296,931 · refreshed 08-03T02:35:30Z
-  #2  tier "—"  · overall   0 笔 · 净利 0         · refreshed 08-04T02:35:13Z
-同时 CL 组的「T3′」与 #1 profile 逐字段相同 ← N-59n 同人两名
-```
-
-⇒ **两条规则并行**：
-- 指纹**相同** → 合并（哪怕名字不同）
-- 指纹**不同** → **强制拆开（哪怕名字一样）**，并在产出标注「**同名两个账户**」——否则读者会以为是渲染重复
-
-✅ 服务端是对的：`active_trader_count:8` 把这两条算作 2 人（按 profile 计数）。**错的是显示名，不是计数**。
-
----
-
-## 闸③ · 方向：只信人数，不信名义
-
-**过滤之后，这是最重要的一道闸**，因为它拦的是**唯一一个会给出反向结论的字段**。
-
-### ⛔ 三种失效形态（前两种是 2026-08-01 新发现）
-
-**形态 1 · 巨鲸压秤——null 率为 0 也会翻车（N-59j，新）**
-
-实测 BTC 组（8 仓全部有 notional，**null 率 0**）：
-
-```
-long:  {count: 7, notional_value_usd: 2,061,400}
-short: {count: 1, notional_value_usd: 2,064,433}   ← T3 一人
-long_notional_ratio: 0.4996 / short_notional_ratio: 0.5004
-net_direction: "short"                             ← 名义口径
-agreement: {dominant_direction: "long", dominant_trader_count: 7, ratio: 0.875}  ← 人数口径
-```
-
-**7:1 的人数分歧，被一个人的仓位抹成 50:50 并翻成 short。**
-⚠️ **这推翻了 N-59a 原来的 workaround**——它说"null 率为 0 时 notional 派生字段才可引用"，**实测 null 率 0 照样反向**。正确纪律是:**notional 方向任何时候都不单独用**。
-
-**形态 2 · 可计票的人打平时 `agreement` 退化成 `unknown`（N-59r）**
-
-实测 ETH 组：`active_trader_count: 3` 但 `positions_returned: 4`——**T1同时持有 ETH 多头 155 万与空头 95.7 万**（对冲腿）。结果：
-
-```
-long: {count: 2}, short: {count: 2}     ← 4 条腿
-agreement: {dominant_direction: "unknown", dominant_trader_count: 0, ratio: 0}
-```
-
-**`agreement` 整个退化成 unknown/0/0**：双向持仓者弃权，剩下的人打平。
-
-> ### 计票规则（N-59r，2026-08-03 反推）
->
-> 实测 **CL 组** `agreement:{unknown, 0, 0, total:2}`，而 `positions_returned(2) == active_trader_count(2)`——**没有任何人双向持仓**，同样是平局。
->
-> **逐组反推出的真实计票规则（5 组 5/5 全中）**：
-> `agreement` **按「交易员」计票，不是按「腿」**；每人取其唯一方向；**双向的人不计入分子**（但仍算进 `total_trader_count`）；`ratio = dominant_trader_count ÷ total_trader_count`；**可计票的人里没有严格多数（平局）就整体吐 `unknown/0/0`**。
->
-> | 组 | 构成 | agreement | 验算 |
-> |---|---|---|---|
-> | BTC | 6 长 1 空，无双向 | `long/6/0.857` | 6÷7 ✅ |
-> | CXMT | 2 人单向多 + 1 人双向 | `long/2/0.667` | 2÷3 ✅ |
-> | XYZ100 | 1 人单向多 + 1 人双向 | `long/1/0.5` | 1÷2 ✅ |
-> | **ETH** | 1 长 1 空 + 1 人双向 | **`unknown`** | 双向吃掉一票 → 剩余平局 |
-> | **CL** | 1 长 1 空，**无双向** | **`unknown`** | **单向交易员本身就平局** |
->
-> ⇒ **`unknown` 一律读作「该组没有多数方向」**，再看 `long.count`:`short.count` 自己判是平局还是被双向吃票。
-> ✅ 这条规则反过来是**正面可用的**：`ratio` 的分母是**人数**不是腿数，`dominant_trader_count ÷ ratio` 能反推 `total_trader_count`，可交叉校验 `active_trader_count`。
-
-**形态 3 · null 行被静默排除（N-59a，原有）**
-`gross/net_notional`、`long/short_notional_ratio`、`net_direction` **只统计有名义的行**，null 行不参与（不是记 0）。
-
-**形态 4 · 全员 null → 「没数据」被渲染成「多空平衡」（N-59q，2026-08-03 新）**
-
-实测 XYZ100 组：
-
-```
-positions_returned: 3 / positions_without_notional: 3    ← 100% 无名义
-gross_notional_value_usd: 0 / net_notional_value_usd: 0
-long_notional_ratio: 0 / short_notional_ratio: 0
-net_direction: "balanced"                                 ← 不是均衡，是没数据
-long: {count: 2} / short: {count: 1}                      ← 三条腿全是 20x
-```
-
-**`balanced` 与"真的多空对等"在返回值上完全无法区分**；更阴的是 `gross=0` 会让这组在"谁的敞口最大"排序里**沉到最底或被过滤掉**，而它实际有 3 条 20x 的腿。
-✅ 对照：同批 ETH 组 `positions_without_notional: 1`（4 中 1），gross 照常给 260 万——**字段是"有多少算多少"，只有全 null 才退化**。
-
-### ✅ 正确读法（四步，不可省）
-
-0. **先做机械判定**：`positions_without_notional == positions_returned` → **命中则 `gross`/`net`/两个 ratio/`net_direction` 五个字段整体作废**，本组只报人数与杠杆，直接跳到步骤 1 并按闸⑥ 措辞输出。
-   💡 `positions_without_notional` 是 dev 新加的字段，形态 3/4 现在都可机械判定，**不必再逐仓手算核对**。
-1. **先报人数**：`long.count` : `short.count`。
-   - `positions_returned > active_trader_count` → **有人双向持仓，必须点名**。
-   - ⛔ **但反过来不成立**：相等**不能**推出"没问题"。`agreement` 为 `unknown` 时**另有平局这个成因**（N-59r），此时只能说「该组没有多数方向」，**不要去找那个不存在的双向交易员**。
-2. **再看集中度**：算 `最大单仓 notional ÷ gross_notional`。**>40% 即标「单人主导」**（阈值是拍的，未回测；BTC 实测T3 占 50.0%）。
-   ⚠️ **2026-08-03 实测：该阈值在当前榜规模下几乎恒真**——5 组里 4 组命中（47.9% / 59.4% / 76.8% / 62.5%），第 5 组因全 null 算不了。
-   2026-10-08 复测同样：≥2 人的 4 组全中（52.9% / 83.3% / 50.4% / 73.4%）。
-   ⇒ **「命中 40%」本身不构成发现**，别当红旗报。真正值得写的是**具体占比 + 那个人是谁 + 他有没有别的红旗**（如 CXMT 组占 76.8% 的那位 tier D 且正做自己弱项）。
-3. **净方向永远带口径**：写「**按人数 7:1 偏多；按名义 50:50，因某单一仓位占 50%**」，**绝不写单一结论**。
-
----
-
-## 闸④ · 战绩：六项 sanity check
-
-展示任何交易员战绩前逐条过。前四条来自 N-59 正面产出，第 5–6 条是 2026-08-01 新增。
-
-| # | 红旗 | 判据 | 实测样例（2026-08-01）|
-|---|---|---|---|
-| 1 | **零亏损 ≠ 神** | `pnl_ratio_infinite: true` → 分母为 0，盈亏比**不可验证** | T7 7 笔全胜、`pnl_ratio: null` → tier **P**，`rating_reason` 自陈 *"not verifiable; provisional"* |
-| 2 | **小样本高比值** | `n_trades` 小而 `pnl_ratio` 高 | T6 **2 笔净赚 846 万、胜率 100%** → 系统标 `unrated`。⚠️ **`n < 10` 一律不给百分比**（1 笔 100% 是伪精确）。<br>⚠️ **tier A 也可能只有十来笔**：2026-10-08 实测某员 tier A、`overall` **11 笔**净赚 $999万，`rating_reason` 写的是 *"enough samples (11)"*——系统的"够"门槛约在 10 笔，**tier 不替你判样本量，笔数照报**。<br>🔴 **红旗「小样本 A 档」**（2026-10-08 拍板）：`tier == "A"` 且 `overall.n_trades < 20` → 单列一面红旗，写「A 档只建立在 N 笔上」（20 是拍的，未回测） |
-| 3 | **正在做自己的弱项** | `current_symbol_caution: true` | T3 **10x 空 BTC $206 万**，而 BTC 就在他自己 `caution_symbols` 里。⚠️ **且这正是翻转全组方向的那一仓**（见闸③）|
-| 4 | **高杠杆** | `leverage ≥ 10` 单独提示 | 21 仓里 8 仓 ≥10x，**T8 BTC 50x**。杠杆不进 tier 评级，但决定这仓能不能活到方向被验证 |
-| 5 | **⚠️ 盈亏比极大值同样不可读作实力**（新）| `pnl_ratio > 100` | T1 `pnl_ratio: 5510.64` / 胜率 98% / 55 笔。**比值越离谱说明亏损样本越少或越小，不是越强**。<br>⚠️ 该员 07-20 时还是 `pnl_ratio_infinite: true` / 100% / tier **P**——**多出的那一笔亏损让 tier 从 P 跳到 A**。tier 会因单笔样本跃迁，别当稳定标签。<br>2026-10-08 实测：某员 `last_30d.pnl_ratio` **985,510.24**（6 笔），而 `overall.pnl_ratio` 是 10——**两个窗口要分开看，近 30 天的极大值同样触发本条** |
-| 6 | **⚠️ 能力圈三分类：「陌生区」上游无字段**（新，N-59o）| `标的 ∈ caution` → 弱项｜`∈ focus` → 擅长｜**两者皆非 → 陌生** | `current_symbol_caution` **只标弱项**；擅长与陌生返回值都是 `false`，消费端无法区分。<br>实测 19 仓：**擅长 12（63%）· 弱项 3（16%）· 陌生 4（21%）**。<br>⚠️ **陌生区 4 仓中 3 仓 ≥10x**：JS 做 ETH **25x**（其 focus 全是股票永续）· T1 做 SNDK **20x**（focus 全是加密，且这是他最高杠杆）· T4 做 BTC 11x（tier D）。**4 仓中 3 仓跨资产类别。** |
-
-> ### ⚠️ 第 6 项的表述必须校准
->
-> `focus_symbols` 的**导出口径未文档化**——可能按成交频次，也可能按表现（从 `caution_symbols` 的语义反推像是后者）。
-> ⇒ 陌生区只能写「**系统对他在这个标的上没有判断**」，**不能写「他不擅长」**（无证据）。
-> ✅ 真正值得单独顶出的是**组合**：`陌生区 × leverage ≥10x` —— **无信息 + 高杠杆**。
->
-> ⚠️ **两个名单可以重叠**（2026-10-08 实测）：某 tier D 交易员 `focus_symbols:["BTC"]` 与 `caution_symbols:["BTC"]` **同时含 BTC**，`current_symbol_caution:true`。⇒ 判定顺序固定为**先看 caution**（归弱项），并在能力圈列注明「**系统名单自相矛盾**」——不要因为它也在 focus 里就写成擅长。
-> ⚠️ **`caution_symbols` 可以是 `null`**（不是空数组；本批 3 人如此）——「盲区」提示按「空或 null」触发。
-
-> ✅ **`rating_reason` 必须跟着数字一起展示**——它是系统自己写的白话解释（*"small sample (5 closed trades); positive signal not confirmed"*、*"downgraded because last 30d net PnL turned negative"*），比任何我们自撰的措辞都权威。
-> ⛔ **数字一律取结构化字段**（`overall` / `last_30d`），**`summary` 散文里的数字比结构化字段旧**（N-59h：实测差 25 笔），只当定性描述读。
-
-### tier 速查
-
-| tier | 含义 | 处置 |
-|---|---|---|
-| A / B | 有足够样本且净盈利 | 可展示，仍须过六项 check；**A 档且累计 <20 笔 → 红旗「小样本 A 档」**（见第 2 项）|
-| C | 接近盈亏平衡 | 展示但标注"接近打平" |
-| **D** | **系统性亏损**（实测T4 PF 0.67 / 486 笔 / 净亏 343 万；T2 PF 0.42）| **🔴 避雷位，主动顶出** |
-| **P** | provisional——样本不足或盈亏比不可验证 | **🔴 不可当"好交易员"展示** |
-| **—** | unrated（样本 <3 笔）| 只报仓位，**不报战绩** |
-
-> 📌 2026-10-08 起 `profile` 另带 `profile_confidence:{score, max:5}`（本批 P 档 2/5，其余 4–5/5）与 `history_data_note`（*"data may be incomplete"*）。它**不是** tier 的替代，口径未文档化。**处置（2026-10-08 拍板）：只展示、不计分**——可在战绩行后原样带一句「系统可信度 x/5」，不参与红旗判定、不参与排序、不拿来升降 tier。
-
----
-
-## 闸⑤ · 新鲜度：一份返回里两半时间不同
-
-- **仓位/事件侧**：实时（`event_time` 到秒）
-- **`profile` 侧**：**日快照**（`as_of` = 日期，`summary_refreshed_at` 约 02:35–02:45Z）
-
-### 🔴 时间锚用 `summary_refreshed_at`，不用 `as_of`（N-59p，2026-08-03 新）
-
-**`as_of` 对同一次返回里的所有人统一等于拉取日，掩盖了各人刷新时间的不同步。**
-
-实测 2026-08-03 一次拉取（**13 个显示名**）：**T1 `as_of` 写 `2026-08-03`，而 `summary_refreshed_at` 停在 `2026-08-01T02:35:53Z`——落后 2 天**；同批其余 12 人全部是 `2026-08-03T02:3x`。且 T1 的数字在两次拉取间逐字未变（55 笔 / PF 5510.64 / 98%）。
-
-⚠️ **危害精确落在最扎眼的那个数上**：闸④ 第 5 项要拆的正是 T1 的「98% 胜率 + PF 5510」，而这组数比同表其他人旧 2 天。按 `as_of` 写「截至 08-03」= **把 08-01 的快照标成 08-03**。
-
-→ **纪律**：战绩一律写「截至 `<该员 summary_refreshed_at>`」，**不写「截至 as_of」也不写「当前」**。同表多人时取各人 `summary_refreshed_at` 的**最小值**做整表口径，**日期部分不同（= 漏了至少一次日刷新）就必须点名**：少数人旧 → 点名最旧的那个人；多数人旧 → 写「**N 人停在 X 日，M 人已到 Y 日**」。
-> ⚠️ **不要按「跨度 ≥24 小时」判**：2026-10-08 实测 12 人里 **11 人停在 10-07T02:35–02:45Z、1 人在 10-08T02:35:19Z**，最大跨度 **23 小时 59 分**——按时长判刚好漏掉，而 `as_of` 对 12 人统一写 10-08（N-59p 仍在，只是这次多数人是旧的那一方）。
-> ⚠️ **`summary_refreshed_at` 更像散文的刷新时间**：同批 12 人里 6 人 `summary` 散文的笔数落后于同对象的 `overall` / `last_30d`（最多差 10 笔，N-59h 仍在），说明结构化战绩可能在该时间戳之后还更新过。它当「战绩不早于此」的口径用是稳妥的，**别反推"该员这之后没有成交"**。
-
-⚠️ `last_30d.n_trades` 是**滚动窗口**，日增量 ≠ 当期平仓数；要算当期成交只能用 `overall.n_trades` 增量，且只在**该员 `summary_refreshed_at` 推进时**才算（N-59i/N-59p）。
-⚠️ **全榜是实时快照，日内会变**（N-59d：实测 18 分钟内某组交易员数 4→5）。**"榜上没有它"≠"已平仓"。**
-
-## 闸⑥ · 不可计价标的
-
-部分永续标的没有价格源（非上市/合成）。**取价是可选的第二次调用（`metrics` 侧，另计 1 额度，见「额度哨兵」）**；实测 **CXMT**（长鑫存储，未上市）、**XYZ100**（合成指数）取价返回 `results:{}` + `status:"ok"`，且 keyword 被**静默丢弃**（N-59c/N-59g）。
-2026-10-08 复测（正式端复核一致；数组写法 `metrics(keywords=["CXMT","XYZ100","INTC","AVGO"], categories=["market"], asset_type="tradfi")`）：CXMT / XYZ100 **仍取不到**，但形态变了——两者都留在 `filters_applied.keywords` 里，只是快照里**默默少两行**，`status:"ok"`、无点名 warning ⇒ **拿请求列表与返回行的 `symbol` 做差集**才判得出来。另：带 `categories=["market"]` 后不再附带整套 fundamentals（info warning 仍照旧说会附带）。
-
-→ 这类仓位**跟方向、不编价格**，单独标 `unpriced` 并报条数。本 Skill 本来就不算收益，此闸只用于"别对用户承诺能看到这仓赚没赚"。
-
-⚠️ **不可计价有两个来源，别混为一谈**：
-
-| 来源 | 判据 | 措辞 |
-|---|---|---|
-| **标的无价格源**（N-59c/g）| 取价返回 `results:{}` + `status:"ok"`，或请求了该代码但快照里没有它那一行（**仅在启用取价的第二次 `metrics` 调用时可判**）| 「该标的无公开价格源，无法计价」|
-| **平台没给名义**（N-59q）| `positions_without_notional == positions_returned` | 「**平台未提供金额，敞口无法计价**」——⛔ **不能写「多空平衡」，也不能写「无敞口」** |
-
-实测 XYZ100 **两条同时命中**（既是合成指数、又全组无名义）；CXMT 只命中第一条（4 仓里 3 仓有名义）。
+按上表顺序手做，①② 必须最先做，否则后面全算在幽灵仓和马甲上。明细里注明「手工统计」。
+</details>
 
 ---
 
@@ -354,7 +233,7 @@ long: {count: 2} / short: {count: 1}                      ← 三条腿全是 20
 ```
 💰 实盘尽调卡 · <日期>
 战绩截至 <各人 summary_refreshed_at 的最小值>（日快照，各人不同步）｜ 仓位事件驱动，最后事件 <最新 event_time>
-⚠️ 已剔除 N 条幽灵仓（<谁> $X）｜另有 M 条陈旧待核
+⚠️ 剔除·待核 N 条（<谁> $X）：≥N 天未观测到变动，可能已平仓
 
 【一句话】
 <1–2 句。过滤之后真正的格局是什么。必须是判断，不是统计。>
@@ -373,8 +252,7 @@ long: {count: 2} / short: {count: 1}                      ← 三条腿全是 20
 > 实测 2026-08-03：JS 聚合显示 **$0**，实际持 ETH **25x** + CXMT 10x 两仓；T13 显示 **$0**，实际持 XYZ100 **20x**。
 > 裸按金额排序会把这两个人静默排到榜尾，而他们恰是全榜杠杆最高的一档。
 
-🚫 已剔除：<幽灵仓，含剔除依据>
-⚠️ 陈旧待核（≥3 天未动，不计入排名）：<列名>
+🚫 剔除·待核（不计入排名）：<照脚本清单，含剔除依据>
 ⚠️ <若有>已合并显示名：A = B（profile 指纹一致）
 
 ━━━ 各组一览 ━━━
@@ -385,10 +263,10 @@ long: {count: 2} / short: {count: 1}                      ← 三条腿全是 20
 
 ━━━ 口径 ━━━
 · 战绩为 <date> 日快照；仓位**事件驱动**（非实时刷新），且**平仓事件不回流**
-· 陈旧闸 ≥3 天（阈值未回测）
+· 剔旧仓三条任一：≥3 天未动 / 比组内最新落后 ≥2 天 / 整组都 ≥3 天前（阈值未回测）
 · 净方向按人数/按名义可能相反，本卡两个口径都给
 · 不算收益、不做跟单账本｜<若有>无价格源标的｜<若有>N 仓未标名义（点名是谁）
-· <若当日为周一/长假后>本日绝对陈旧命中率 X%，该闸无区分力，已改以「组整体陈旧」为主
+· <若近 3 天含周末>≥3 天未动 X/Y 仓；单凭这一条不剔，已按"整组都旧 / 比组内落后"判
 · 榜单为 5 组窗口（<列出组名>），limit=50<若某组 positions_returned==50：该组可能被截断>
 ```
 
@@ -473,31 +351,15 @@ long: {count: 2} / short: {count: 1}                      ← 三条腿全是 20
 4. **不给买卖建议、不给仓位配比、不承诺收益。** 输出是"这单值不值得进一步研究"。
 5. **不做跟单账本**——已于 2026-07-30 论证否决（数据形态不支持回测：无逐笔历史、`entry_price` 覆盖率 6%（N-59b）、日频轮询观察覆盖率仅 9–28%）。详见 CHANGELOG 同日条目。
 
-⚠️ **执行顺序**：闸① 陈旧 → 闸② 姓名归一 → 再跑闸③~⑥。前两道是**过滤**，决定后面作用在哪些行上；顺序反了会把幽灵仓写进结论。
-
 ## 额度哨兵
 
-`signal` 单次 = **1 额度**（全榜或单标的均是一次调用，fanout 不额外计费）；**启用闸⑥ 取价时另加 1 次 `metrics`（+1 额度）**。模式② **不补拉** `crypto` / `tradfi` 榜，保持 1 额度（2026-10-08 拍板）。跑完读 `meta.quota`。
+单次 1 额度；另外取价再 +1。跑完读 `meta.quota`。
 
 ## 已知边界
 
-| 边界 | 性质 | 处置 |
-|---|---|---|
-| 名义方向可与人数方向相反 | 上游（N-59j，null 率 0 也会）| 两个口径都给，附单人占比 |
-| `agreement` 退化为 `unknown` | 上游（**N-59r**，N-59k 已并入）| 成因是可计票的人多空打平；双向持仓者弃权、不计票。一律读作「无多数方向」，按人数自判 |
-| rollup 把 `entry_price` 当名义加总 | 上游（N-59l，**2026-10-12 确认已修、已归档**）| 不再需要逐组核对；自查 ③ 保留作防回归 |
-| 不能按交易员姓名检索 | 上游（N-59e）| 拉全榜本地过滤；措辞用"当前榜上没有"。`query` 与 `keywords` 两条路都零过滤（2026-10-08）|
-| **「全榜」只有 5 组** | 数据形态（2026-10-08）| 组的入选随 `asset_type` / `sort_by` 变；按人聚合的敞口一律标「榜内可见下界」；模式② 不补拉别的榜；summary 提到的榜外仓只列为「摘要提及、未核实」线索 |
-| `time_range` 能挡掉陈旧仓 | 服务端行为（2026-10-08）| **不用**：组汇总按过滤后的行重算，剔了谁看不见；单标的 `limit=50` 时连 `partial` 都不报（正式端 2026-10-08 复核）；闸① 客户端判 |
-| **rollup 按截断后的行重算** | 上游（2026-10-08）| 一律 `limit=50`；`positions_returned == limit` 时标「可能被截断」 |
-| **focus 与 caution 可重叠** | 上游（2026-10-08）| 先判 caution，标「名单矛盾」 |
-| 无 unrealized PnL / 无逐笔历史 | 数据形态（N-59b）| **不算收益**，本 Skill 只做尽调不做账本 |
-| 部分标的无价格源 | 上游（N-59c）| 标 `unpriced`，不编价 |
-| 全榜日内变动 | 实时快照（N-59d）| "榜上没有"≠"已平仓" |
-| tier 会因单笔样本跃迁 | 数据特性（实测T1 P→A）| tier 当**当次读数**，不当稳定标签 |
-| **平仓不回流 → 幽灵仓** | 上游（N-59m）| **闸① 必须最先跑**。实测确认案例：T5 $451万（全榜第一大敞口）实为幽灵仓；08-03 复验 5 组 `actions.close` 全为 0 |
-| 同一人多个显示名 | 上游（N-59n）| 按 profile 指纹归一，别用 `trader` 字符串当主键 |
-| **同一显示名两个人** | 上游（**N-59s**）| 指纹不同则**强制拆开**并标注「同名两个账户」；显示名两个方向都不可当身份键 |
-| **「陌生区」上游无字段** | 上游（N-59o）| `current_symbol_caution` 只标弱项；擅长与陌生都返 `false`。**客户端自行三分类**，且陌生区只能表述为"系统无判断"|
-| **`as_of` 掩盖各人刷新不同步** | 上游（N-59p）| 时间锚一律用 `summary_refreshed_at`；同表取最小值，日期不同即点名（少数旧点名最旧者，多数旧写人数分布）|
-| **全组无名义 → 伪装成「多空平衡」** | 上游（N-59q）| 先判 `positions_without_notional == positions_returned`；命中则金额字段整体作废，只报人数与杠杆，不得按 $0 排序 |
+| 边界 | 处置 |
+|---|---|
+| 没有未实现盈亏、没有逐笔历史（N-59b）| 不算收益，只做尽调 |
+| 全榜日内会变（N-59d）| "榜上没有" ≠ "已平仓" |
+| 每组返回条数等于 limit | 可能被截断，脚本会提示，写进【口径】|
+| 上游其余已知问题 | 见 caveats N-59 系列 |

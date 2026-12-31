@@ -36,6 +36,8 @@
 # (e)(f)(g)(h) 只看同一行里写全的调用式；跨行拆开写的调用拦不到。
 # 该行同时含"这是反例 / 实测记录"的标记之一则放行（见 MARKER）。
 #
+# 另外：references/shared/ 的母本和各 Skill 里的同名块不一致也拦（tools/sync-shared.py --check）。
+#
 # 安装：cp tools/sweep-check.sh .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
 #（若已装隐私扫描等其他 hook，把本脚本内容并进去。）
 # 自测：tools/sweep-check.sh --worktree   检查未暂存的改动（不拦提交，只打印命中）
@@ -62,6 +64,12 @@ else
   FILES=$($DIFF --name-only --diff-filter=ACM -- '*.md')
 fi
 [ -z "$FILES" ] && exit 0
+
+# 母本检查：references/shared/ 里的规则要和各 Skill 里的同名块一字不差（改规则只改母本，再跑 sync-shared.py）
+ROOT=$(git rev-parse --show-toplevel)
+if [ -f "$ROOT/tools/sync-shared.py" ]; then
+  python3 "$ROOT/tools/sync-shared.py" --check >&2 || exit 1
+fi
 
 HITS=""
 while IFS= read -r f; do

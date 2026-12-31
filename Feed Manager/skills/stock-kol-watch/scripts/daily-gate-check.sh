@@ -1,7 +1,7 @@
 #!/bin/bash
 # stock-kol-watch 收尾门禁（机械强制）
 # Stop hook 调用。今天跑过日报（Daily/<today>.md mtime=今天）则强制校验：
-#   (1) Daily-Index / Macro / _Sectors-Index mtime=今天；
+#   (1) Daily-Index / _Sectors-Index mtime=今天（Macro 从 2026-12-30 起不查：红灯改到买卖前现查）；
 #       Portfolio.md **仅在确有持仓时**才要求 mtime=今天（无持仓的用户没东西可改，
 #       强制它只会训练出"为过门禁而 touch 文件"——正是本门禁要消灭的行为）
 #       _last-pull.md：last_cutoff_utc 必须是合法 ISO 时间戳（如 2026-10-08T15:09:03Z），且 mtime=今天
@@ -71,7 +71,7 @@ has_holdings() {
 }
 
 # (1) 每次日报必更新的文件 mtime=今天
-for f in "Daily/Daily-Index.md" "Macro.md" "Sectors/_Sectors-Index.md"; do
+for f in "Daily/Daily-Index.md" "Sectors/_Sectors-Index.md"; do
   fresh "$VAULT/$f" || MISS+=("mtime过期: $f")
 done
 

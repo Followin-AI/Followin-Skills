@@ -69,9 +69,7 @@ args: days
 
 ### Step 2: 榜单初筛 + 补市值
 
-1. **按名称剔基金类产品（含杠杆、反向 ETF）**：`name` 匹配 `(?i)\bETFs?\b|\bETNs?\b|ProShares|Direxion|Leverage Shares|GraniteShares|Tradr|Defiance|T-Rex|MicroSectors|iPath|SPDR|iShares|Vanguard|Invesco QQQ|Grayscale|United States (Oil|Natural Gas|Gasoline)` 即剔（与 c1 晨报同一份名单）。只判 "ETF" 一个词会漏——TQQQ 叫 ProShares UltraPro QQQ，RWM 叫 ProShares - Short Russell2000，靠发行商名接住。**不要再单独用 `Ultra|Bull|Bear|Daily|Short|Inverse|Target` 当剔除词**：会误杀 Target Corp（TGT）、Ultra Clean（UCTT）、Daily Journal 这类正常公司。2026-10-08 实测三张榜去重后 86 行里的 20 只基金类产品，这份名单与旧词表剔得完全一致。
-   **SPAC 权证、权利证、单位**：代码为 5 个字母且以 `R` / `U` / `W` 结尾，**并且**名称含 `Acquisition Corp` / `Merger Corp` / `Right` / `Unit` / `Warrant` 的剔掉（实测 GSRVR 是 GSR V Acquisition Corp. 的权利证，名称里没有 "Right"；2026-10-08 跌幅榜 CCAQU −39%、ALISU −11% 两只 SPAC 单位按此剔除）。两个条件要同时满足：名称含 `Acquisition Corp` 但代码不符合的是 SPAC 普通股，留到本步第 5 条按 SPAC 规则处理。
-   **疑似合股**：`changesPercentage ≥ 200` 的直接剔，写进数据缺口（与 c1 同一规则：合股前后价格拼出来的假涨幅，c1 2026-10-05 实测涨幅榜前四 +699%~+2141% 全是这种，现价都在 3 美元以上，补市值前剔掉免得占名额）。
+1. **按下方"榜单过滤口径"剔**基金、SPAC 单位、合股假涨幅；SPAC 普通股留到第 5 条。
 2. **按最宽的信号门槛挑候选**（三个信号里最宽的是情绪错配的 ±5%，具体门槛到 Step 5 再卡）：
    - 涨幅榜：`changesPercentage > 5`
    - 跌幅榜：`changesPercentage < −5`
@@ -83,12 +81,24 @@ args: days
    metrics(keywords=[<T1>…<T5>], query="行情", asset_type="tradfi")
    ```
    快照行带 `marketCap` 和 `exchange`。⚠️ 快照的 `change` 是美元变动量不是百分比；涨跌幅沿用榜单行的 `changesPercentage`。
-   调用后对照请求清单：`results.market.snapshot[]` 里没有的 ticker 记为"取不到市值"，按不满足市值门槛处理并列入数据缺口。**按 `symbol` 逐个比对，不要按返回行数**：代码会被静默换成别的公司——2026-10-08 实测 `ANTA`（Antalpha Platform）返回的是 `2020.HK` 安踏体育（市值 1,989 亿、`exchange:"HKSE"`），`filters_applied.keywords` 里也被改写成 `2020.HK`，没有 warning。这种情况记为该 ticker 取不到市值。
+   调用后按口径逐个对 `symbol`；取不到市值的不过门槛、列入数据缺口。
 4. **终筛**：`exchange` 属于 NYSE / NASDAQ / AMEX，且市值过对应信号的门槛。**不要用股价做门槛**（实测 GRAB 股价 3.31 美元、市值 131 亿美元，会被"低于 5 美元"误杀）。
 5. **公司行为、流动性与 SPAC 标记**（只对过了市值门槛的票做；不剔除，先标出来）：
    - `marketCap < price × volume`（市值比一天成交额还小），或 `yearHigh ÷ price > 5`：标"市值或价格疑受分拆 / 并股影响"。核实方法：看相关报道，或看 `previousClose` 是否已是分拆 / 并股后的价格——已调整的，当日涨跌幅照常使用。实测 CTVA 10-01 分拆，yearHigh ÷ price = 7.6，但前收盘已是分拆后价格，−5.2% 是真实跌幅；WHLR 并股后快照市值只有 6,309 美元。对过门槛前的全部候选做这一步会误标一大片小盘股（实测 50 只里 30 只），没有意义。
    - `price × volume < 1,000 万美元`（当日成交额不足 1,000 万）：标"低流动性"。**这条只在收盘后（美东 16:00 后）判**：盘中跑时 `volume` 是开盘至今的累计成交，会把正常的中盘股标成低流动性（2026-10-08 美东 10:08 实测，HAE 市值 52 亿，当时成交额只有约 1 亿美元）。盘中跑一律不判这条，在报告头写"流动性未判（盘中累计成交）"，命中 Unreported Drop / Surge 的票在表里加注同样的字样。收盘后跑时，这类票命中 Unreported Drop / Surge 时必须跑 Step 4 看近一个月走势；近一个月有 ≥ 3 天单日涨跌幅超过当日幅度的 2/3，判为"常态波动"，不计入信号，写进数据缺口。实测 MAAS 市值 60 亿，当日成交只有约 300 万美元，一个月里 4 天单日涨跌超过 9%，−13% 是它的日常波动而不是"大票没人报道"。
    - 名称含 `Acquisition Corp` / `Merger Corp` 的是 SPAC（借壳空壳公司），按 Step 3 的 SPAC 规则查新闻。
+
+<!-- 母本:榜单过滤 -->
+**榜单过滤口径**（三张榜的行没有市值和交易所，仙股、基金、空壳很多）
+
+- **基金类**：`name` 不分大小写匹配下面这条就剔。
+  `\bETFs?\b|\bETNs?\b|ProShares|Direxion|Leverage Shares|GraniteShares|Tradr|Defiance|T-Rex|MicroSectors|iPath|SPDR|iShares|Vanguard|Invesco (QQQ|DB)|Grayscale|Teucrium|\b(Bitcoin|Ether(eum)?|Crypto|Gold|Silver|Platinum|Palladium|Oil|Gas|Gasoline|Agriculture|Commodity|Index) (Funds?|Trust|Shares)\b`
+  不要另加 `Ultra` / `Bull` / `Short` / `Daily` / `Target` 这类词，也不要放宽成 `Invesco` 或 `Fund|Trust`：会误杀 TGT、UCTT、Northern Trust 和各种 REIT。
+- **SPAC 单位 / 权证 / 权利证**：代码 5 个字母、以 `U` / `W` / `R` 结尾，**并且**名称含 `Acquisition Corp` / `Merger Corp` / `Right` / `Unit` / `Warrant`，剔。只有名称符合的是 SPAC 普通股，留下并标"SPAC"。
+- **合股造成的假涨幅**：`changesPercentage ≥ 200` 直接剔；补到快照后 `previousClose` 或 `dayLow` 小于 `price` 的三分之一也剔（N-111）。剔掉的写进数据缺口。
+- **补市值后逐个对 `symbol`**：代码会被静默换成别的公司（实测 `ANTA` 返回的是港股安踏），对不上或没返回的按"取不到市值"处理。`marketCap` 小于 100 万美元是异常值，也按取不到处理（N-160）。
+- **榜单不全**：每张最多约 30 行，跌得不够极端的大盘股不会上榜（N-138），只能写"榜内可见"，不能写"今日最大跌幅"。
+<!-- /母本:榜单过滤 -->
 
 ### Step 3: 媒体交叉验证（每批 ≤4 路并行）
 

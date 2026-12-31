@@ -144,11 +144,11 @@ grep -nE "回顾（[0-9]{4}-[0-9]{2}-[0-9]{2} prompt）" "$VAULT/Decisions-Journ
 
 - 到期未填的回顾 → 日报顶部加"📅 今日决策回顾提醒"（不强制立刻填，只提醒）。
 - **P7 回顾必反哺**：某条回顾被填（用户给"对/错+为什么"）→ 强制三连：① 更新该决策回顾字段 + 标 ✅/❌/⚪；② 新教训 → 更新「决策模式归纳索引」；③ 涉及"下次先检查 X" → 写进 Pre-Trade-Checklist 对应 gate。
-- **P1 仓位对账**：每批开头问一句"**持仓有变动吗？**"；每周末贴完整持仓表逐行确认。持仓/成本只来自用户口头告知——成交忘说 = 浮盈/占比/thesis 全链静默错。**现金口径必须完整**（含货基/账户外现金）；🔴 **分母没核实 = 不报 Risk Budget 红线 %**，只给定性 + 标"待确认"。
+- **P1 仓位对账**：**先跑日报、不等回答**，在 Step 11 汇报末尾问一句"**持仓有变动吗？**"，用户说有再改 Portfolio 并重算；每周末贴完整持仓表逐行确认。持仓/成本只来自用户口头告知——成交忘说 = 浮盈/占比/thesis 全链静默错。**现金口径必须完整**（含货基/账户外现金）；🔴 **分母没核实 = 不报 Risk Budget 红线 %**，只给定性 + 标"待确认"。
 
 ### Step 1 — 参数 + 窗口（P3）
 
-指令模糊（"跑一下 KOL"）→ 一句话确认窗口和名单；明确说"跑/补一下/按默认"→ 直接执行。
+"跑一下 KOL"这类没带条件的指令 → 直接按默认跑（整个名单、窗口接着上次断点），不先确认；只有用户自己提了特殊窗口或账号又没说清时才问一句。
 **P3**：读 `_last-pull.md` 的 `last_cutoff_utc` = 窗口下界；窗口 = [它, now]；`>36h` → 日报标"⚠️ 断档 Nh"。**新的 `last_cutoff_utc` = 本批 Step 2 发起拉取的时刻（UTC），不是跑完的时刻**——拉取到落盘之间发的推要留给下一批，按跑完时刻写会把这段静默跳过。
 ⛔ **没拉全的批次不前移 `last_cutoff_utc`**：用户指定只看部分账号、自定窗口的起点晚于上次断点、或有账号拉取失败（❌）时，`last_cutoff_utc` 保持原值，只更新其他三行和窗口历史表（注明「未前移：<原因>」）。下一批从原断点重拉，已落盘的推文按链接去重，只写净新增。例外：已用 `user_info` 确认不存在或封号的账号不算拉取失败，否则断点会一直卡住——提议用户把它移出名单。
 跑完 Step 11 必更新 `_last-pull.md`——**只存机器状态 4 行 + 窗口历史表，❌ 不写批次 TLDR**（TLDR 唯一归宿 = `Daily-Index.md`；同一段话写两处必然漂移）。
@@ -156,11 +156,11 @@ grep -nE "回顾（[0-9]{4}-[0-9]{2}-[0-9]{2} prompt）" "$VAULT/Decisions-Journ
 ### Step 2 — 并行拉取（整个 roster）
 
 ```
-mcp__followin__twitter(action="user_tweets", user_id="<user_id>", include_replies=false, verbosity="detail")
+mcp__followin__twitter(action="user_tweets", user_name="<handle>", include_replies=false, verbosity="detail")
 ```
 
-⚠️ **`user_tweets` 传 `user_id`**（传 `user_name` 也行，服务端换算、不多扣额度；传 id 最稳，账号改名后照样拉得到）。roster 里每个账号的 `user_id` 只查一次：`mcp__followin__twitter(action="username_to_user_id", user_name="<handle>")` → `results[0].user_id`（或 `user_info` 的 `results[0].id`，顺带确认账号状态），写回 roster 的 `user_id` 列，以后直接用；id 不随改名变化。查不到 id（`user_info` 的 `results[0]` 没有 `id`）= 账号不存在 / 封号，覆盖表标 ❌ 并写明原因。
-⚠️ **返回格式也变了**：`results` 直接是记录列表（字段是 `created_at` / `author.screen_name` / `favorite_count` 这类 snake_case），12-20 还夹过账号资料记录（12-21 已修，脚本仍会剔）。不要自己读 JSON——一律交给 Step 3 脚本，它会转换格式并剔掉这些记录。
+⚠️ 直接传 `user_name`（名单里的 handle，不带 @），不用先查 id：服务端自己换算，不多扣额度。某账号改名后会拉不到，按下面「0 条推文」一条用 `user_info` 查状态，再问用户新 handle。`user_info` 的 `results[0]` 没有 `id` = 账号不存在 / 封号，覆盖表标 ❌ 并写明原因。
+⚠️ **返回格式也变了**：`results` 直接是记录列表（字段是 `created_at` / `author.screen_name` / `favorite_count` 这类 snake_case），12-20 还夹过账号资料记录（12-21 已修，脚本仍会剔）。不要自己读 JSON——一律交给 Step 3 脚本，它直接读新字段并剔掉这些记录。
 
 ⚠️ **`verbosity="detail"` 必传**（2026-10-08 实测）：不传默认 `standard`，**推文正文截在 600 字**——某宏观账号 20 条里 8 条停在 600 字、话说一半（同一条 detail 下 1045 / 1359 / 1753 字）。`detail` 上限 2000 字，仍可能截；被截的推文带 `content_truncated: true`（嵌套的被引原文被截也会让外层带这个标），Step 3 脚本会标 `[⚠️截断]`。detail 下仍截断的，关键数字回原推 URL 核对。（2026-10-08 正式端实测：接受 `verbosity="detail"`，返回 `meta.verbosity:"detail"`，5 个账号单页 9.1–15.1 万字符；29 条窗口内推文只有 1 条本人正文停在 2000 字。若你的端点报 `unexpected additional properties ["verbosity"]`，说明它还没这个参数，去掉重拉，并用 Step 3 的截断计数确认正文没被截。）
 
@@ -170,7 +170,7 @@ mcp__followin__twitter(action="user_tweets", user_id="<user_id>", include_replie
 
 ⚠️ **P2.5 — 一次调用只返一页（条数不固定，12-21 实测十几到二十条），必须处理翻页**：高产账号或宽窗口（断档补拉）时，一页**盖不住整个窗口**，剩下的会被**静默漏掉**——覆盖表照样显示"✅ 已拉 N 条"，看不出缺口。
 - Step 3 的脚本会机械检测并告警（"本页最早一条仍晚于 cutoff"）。
-- 见到告警 → 对该账号用同一 `user_id` 加返回里的 `meta.filters_applied.next_cursor`（填进 `cursor`）再拉一页，直到最早一条早于 cutoff 或翻到空页（`has_next_page` 不可信，以空页为准，N-91），把多页 dump 一起喂给脚本（跨文件自动去重）。
+- 见到告警 → 对该账号用同一 `user_name` 加返回里的 `meta.filters_applied.next_cursor`（填进 `cursor`）再拉一页，直到最早一条早于 cutoff 或翻到空页（`has_next_page` 不可信，以空页为准，N-91），把多页 dump 一起喂给脚本（跨文件自动去重）。
 - **这条不能省**：账号级覆盖门禁保证"每个账号都拉了"，保证不了"每个账号的窗口都拉全了"。
 - 🕳️ **上游显示截断（哨兵，正常不会触发）**：`meta.warnings` 出现 `showing M/N fetched records` 时，被省掉的条**下一页拿不回**，由 Step 3 脚本汇总。**一旦触发**，覆盖表照实写成 `@x ✅≥9(干4) ⚠️上游显示截断，省掉 ≤10 条`（N 是整页省掉的数，不一定都在窗口内），**不许写"该时段没发"，也不用重拉**，条数按下限理解，并报 caveats 重开 N-197。
 
@@ -191,7 +191,7 @@ python3 ~/.claude/skills/stock-kol-watch/scripts/filter_tweets.py \
     --cutoff <last_cutoff_utc> --out /tmp/digest_<日期批次>.txt <dump 文件...>
 ```
 
-脚本先用同目录的 `tw_compat.py` 把新格式（2026-12-20 起的扁平 `results[]`）转回旧字段名并剔掉账号资料记录 → 递归找 tweet 对象（跳过置顶推 `pin_tweet`）→ 按 `author.userName` 多数票识别主账号 → 过滤去重（**跨文件共享**，同账号被重试成两个 dump 不会重复）→ 每条带 UTC+本地双时戳 + `[RT]/[QT]/[reply]/[⚠️截断]` 标记 + URL → stderr 输出 digest 字符数 + 每账号计数（直接喂覆盖表；有显示截断的写成 `≥N` 并附"省掉 ≤M 条"）+ 空 dump 清单。
+脚本直接读 2026-12-20 起的扁平 `results[]`，剔掉账号资料记录和置顶推 → 按 `author.screen_name` 多数票识别主账号 → 过滤去重（**跨文件共享**，同账号被重试成两个 dump 不会重复）→ 每条带 UTC+本地双时戳 + `[RT]/[QT]/[reply]/[⚠️截断]` 标记 + URL → stderr 输出 digest 字符数 + 每账号计数（直接喂覆盖表；有显示截断的写成 `≥N` 并附"省掉 ≤M 条"）+ 空 dump 清单。
 - **`[⚠️截断]` 的推文不是全文**：引用它的数字前先确认那段没被截掉。脚本按 dump 回显的 `meta.verbosity` 判断：不是 detail 的账号会被点名要求重拉；已是 detail 的 = 2000 字上限，回原推 URL 核对。
 - **`[⚠️被引原文截断]`**：外层也带截断标，但其实是被引 / 被转的原文被截，本人正文是全的（2026-10-08 实测 4 例），不用重拉。
 - 第二时戳默认用**本机时区**；跑在别的时区（如服务器 UTC）想要固定口径 → 加 `--tz-offset 8 --tz-label SGT`。
@@ -215,7 +215,18 @@ python3 ~/.claude/skills/stock-kol-watch/scripts/filter_tweets.py \
 mcp__followin__metrics(keywords=["<T1>","<T2>",…], query="行情", asset_type="tradfi", verbosity="concise")
 ```
 
-`asset_type="tradfi"` 必传；每批 ≤5 个 ticker（2026-10-01 实测批量正常，超出的在 `meta.warnings` 报 `keyword_count_over_max`），同时并行 ≤4 批。非交易时段返回的是上一常规收盘，标"最近收盘"。判断方法：**以 `as_of` 为主**——早于今天或不在该标的交易所的常规时段内（美股 = 美东 9:30–16:00；`.KS` / `.T` / `.HK` 等按当地时段）一律标"最近收盘"。`_quote_session` 字段有就参考（`regular_inactive` = 最近收盘），但别指望它：盘中普遍没有（N-157），2026-10-08 美东盘中实测 TSM / AVGO 在 concise 和 standard 下也都没有，同批 14 个标的无一带它。在常规时段内的标"盘中 <当地时区> HH:MM"（如"盘中 美东 11:09"）。返回 `price / change / open / previousClose / dayHigh / dayLow / yearHigh / yearLow / marketCap / volume`。
+`asset_type="tradfi"` 必传；每批 ≤5 个 ticker（2026-10-01 实测批量正常，超出的在 `meta.warnings` 报 `keyword_count_over_max`），同时并行 ≤4 批。时点写法按下面的口径。返回 `price / change / open / previousClose / dayHigh / dayLow / yearHigh / yearLow / marketCap / volume`。
+
+<!-- 母本:报价时点 -->
+**报价时点口径**
+
+- 非交易时段，快照的 `price` 是**上一个常规收盘**，不是盘前盘后价，不能写成"现价"。
+- 判断看两步：有 `_quote_session:"regular_inactive"` → 最近收盘；没有这个字段（指数、外汇、小盘股，盘中连大盘股也常没有，N-157）→ 看 `as_of`（**UTC，先换成交易所当地时间**：`16:00Z` 是美东 11:00 或 12:00，不是收盘），落在**当天该交易所常规时段内**才算实时（美股美东 9:30–16:00，不含 16:00 整；港 / 日 / 韩 / 台按当地），其余一律最近收盘（`^VIX` 见下条）。
+- 写法：实时写"截至 HH:MM"，收盘写"MM/DD 收盘"。`^VIX` 夜里也在走，`as_of` 可能晚于其他指数（N-150）：晚于上一个收盘就写"截至 HH:MM"，不当成昨收。
+- 快照的 `change` 是**美元变动量**，涨跌幅自己算 `change ÷ previousClose`，而且它说的是 `price` 那一天的涨跌，不是盘后的。
+- 盘前盘后价只看 `extendedHoursQuote` 的买卖价（盘中不返回这个字段），没有时可以引新闻里的成交价并标"据 X·盘后"，不引新闻里的涨跌百分比；和常规收盘分开写。
+<!-- /母本:报价时点 -->
+
 **调用后逐个比对"请求代码 vs 返回 `symbol`"**（N-159）：代码会被静默改写，`status:"ok"`、无 warning。2026-10-08 实测 `DX-Y.NYB` → `DXUSD`、`CL=F` → `CLUSD`（同一资产换了写法，可用，落盘注明返回代码）；若改写成了别的资产（N-159 记有 `NG`→天然气期货、`ANTA`→港股安踏），该标的标"未取到数据"，不顶替。
 
 ⚠️ **三个必踩的坑（全部实测过）**：
@@ -353,7 +364,7 @@ Posture（7 选 1）：🟢 ADD / HOLD-conviction｜🟡 HOLD-attention / TAKE-P
 1. 持仓现价 + 浮盈重算（Ticker 价格快照追加 + Portfolio 更新，含挂单小表 trigger 距离）
 2. Risk Budget 占比重算（单标的/单板块/现金 ratio）→ 突破红线 → 警报进决策摘要
 3. Sectors 强度按当日走势 + thesis + 反方重评，追加评级行
-4. Macro 红灯重检：按 `Macro.md` 红灯表的触发列逐行判 🔴/🟢，数红灯个数（喂 Pre-Trade gate #1，≥3 暂停新仓）。种子文件自带默认阈值（VIX >25 / 10Y 5 个交易日 +25bp / DXY 高于 50 日均线 2% / 行业 ETF 5 个交易日 −8% / WTI 5 个交易日 +15%，均标"默认，可改"），用户改过的以用户为准。取数一次调用：`metrics(keywords=["^VIX","^TNX","DX-Y.NYB","SOXX","CL=F"], query="历史走势", asset_type="tradfi", time_range="90d", limit=60, verbosity="concise")`（2026-10-09 正式端复测：五个同批都返回 60 行日线，1 额度；缺了哪个就单独补一次）。⚠️ 三个坑：① 美元指数返回成 `DXUSD`，日线**含周末行**（10-08、10-09 两次实测都是 60 行里 10 行周末，10-09 那次全是周日行），算 50 日均线先剔掉周末行——剔完正好剩 50 行，**不足 50 行就把 `limit` 调到 70 重取一次**（90d 窗口够用），别拿不足 50 行的均值顶替；② 最新一行可能是还没收盘的一根，算均线和 5 日变动前剔除：美股盘中当天那根（N-158），以及原油这类近 24 小时交易的品种——美股收盘后的亚洲时段也会冒出下一个交易日的一根（2026-10-09 北京时间 09:40 实测：`CLUSD` 最新一行 date=10-09、成交量 6,755，前几天约 27–36 万）。统一判法：**date 晚于最近一个已收盘美股交易日的行一律剔除**；③ 涨跌一律用相邻两天的 `close` 自算（10Y 相减换算 bp），别用历史行里的 `change` / `changePercent`——两者都是当日收盘对当日开盘（N-131；10-09 实测 ^TNX 10-08 行 `change −0.094`，对前收其实只 −5bp），`changePercent` 还是收益率本身的百分比变化。
+4. **Macro 红灯：日报不查**，用户要买卖时（Pre-Trade gate #1）才现查，查完写回 `Macro.md`。查法：按 `Macro.md` 红灯表的触发列逐行判 🔴/🟢，数红灯个数（喂 Pre-Trade gate #1，≥3 暂停新仓）。种子文件自带默认阈值（VIX >25 / 10Y 5 个交易日 +25bp / DXY 高于 50 日均线 2% / 行业 ETF 5 个交易日 −8% / WTI 5 个交易日 +15%，均标"默认，可改"），用户改过的以用户为准。取数一次调用：`metrics(keywords=["^VIX","^TNX","DX-Y.NYB","SOXX","CL=F"], query="历史走势", asset_type="tradfi", time_range="90d", limit=60, verbosity="concise")`（2026-10-09 正式端复测：五个同批都返回 60 行日线，1 额度；缺了哪个就单独补一次）。⚠️ 三个坑：① 美元指数返回成 `DXUSD`，日线**含周末行**（10-08、10-09 两次实测都是 60 行里 10 行周末，10-09 那次全是周日行），算 50 日均线先剔掉周末行——剔完正好剩 50 行，**不足 50 行就把 `limit` 调到 70 重取一次**（90d 窗口够用），别拿不足 50 行的均值顶替；② 最新一行可能是还没收盘的一根，算均线和 5 日变动前剔除：美股盘中当天那根（N-158），以及原油这类近 24 小时交易的品种——美股收盘后的亚洲时段也会冒出下一个交易日的一根（2026-10-09 北京时间 09:40 实测：`CLUSD` 最新一行 date=10-09、成交量 6,755，前几天约 27–36 万）。统一判法：**date 晚于最近一个已收盘美股交易日的行一律剔除**；③ 涨跌一律用相邻两天的 `close` 自算（10Y 相减换算 bp），别用历史行里的 `change` / `changePercent`——两者都是当日收盘对当日开盘（N-131；10-09 实测 ^TNX 10-08 行 `change −0.094`，对前收其实只 −5bp），`changePercent` 还是收益率本身的百分比变化。
 5. `Daily-Index.md` 追加当日行 TLDR（日期/关键事件/用户决策/价格节点）
 
 ### Step 10.9 — 🚪 收尾门禁 ⚠️ 强制
@@ -366,7 +377,7 @@ Posture（7 选 1）：🟢 ADD / HOLD-conviction｜🟡 HOLD-attention / TAKE-P
 |------|------|
 | 持仓 ticker | 有价变/新信号 → mtime=当天；确无 → 汇报点名"X 无新信号故未改" |
 | **Sectors 全板块扫描** | 逐行过 `_Sectors-Index`，每行落 ✅已更新 / ⚪无信号 / 🆕有信号未到建档阈值，**不许沉默跳过**。日报底部写机器可读声明 `<!-- sector-sync: 板块A, 板块B -->`（**逗号分隔**，无则 `none`；文件名带空格的板块必须用逗号）——hook 逐个验声明文件 mtime。板块名就是文件名，**不能含 `/`**（"能源/原油" 会被当成子目录，hook 报不存在），写成"能源-原油"。⚠️ 只改 index 日期 ≠ sweep |
-| dashboard | **Daily-Index / Macro / `_last-pull` 每批必更新**（`_last-pull` 的 `last_cutoff_utc` 还必须是合法 ISO 时间戳，如 `2026-10-08T15:09:03Z`，占位符没换会被拦）；**Portfolio 仅在有持仓时必更新**（Step 10.8 要重算现价/浮盈/Risk Budget）。无持仓的用户 Portfolio 没东西可改，hook 不强制——**别为了过门禁去 touch 空文件** |
+| dashboard | **Daily-Index / `_last-pull` 每批必更新**（`_last-pull` 的 `last_cutoff_utc` 还必须是合法 ISO 时间戳，如 `2026-10-08T15:09:03Z`，占位符没换会被拦）；**Portfolio 仅在有持仓时必更新**（Step 10.8 要重算现价/浮盈/Risk Budget）。无持仓的用户 Portfolio 没东西可改，hook 不强制——**别为了过门禁去 touch 空文件** |
 
 **硬规则**：漏掉 ≠ 判定无信号——每个持仓 ticker + 相关 Sector 都必须被显式 touch 一次思考；mtime 实测优先于记忆；写不进时建桥接文件 `Tickers/_<标的>-待补-<日期>.md` 标红"待补"。
 配了 hook 的，结束会话时 `daily-gate-check.sh` 会机械复核这一切。23:xx 开跑、0 点后才结束会话时，hook 找不到当天日报，会转而检查 3 小时内改过的昨天那份日报（昨天、今天的修改日期都算数）。
@@ -387,13 +398,14 @@ spawn prompt 用 [references/critic-prompt.md](references/critic-prompt.md) 模�
 - **⚡ 明确交易决策类推文单列**（买卖/加减仓/止损/挂单，带账号+原话+价位+实盘 or 口头）；无则显式写"本批无"
 - 门禁结果逐项（已更 / 判定无信号点名 / 待补标红）+ 落盘路径
 - 不把全文复制到对话。
+- 最后一行问：**持仓有变动吗？**（有持仓时附上本批用的持仓截至日期；P1）
 
 ---
 
 ## 🛑 用户表达买卖意图时（Pre-Trade Checklist）⚠️ 强制
 
 **触发**：用户说"我想加仓 X / 考虑止损 Y / X 现在能买吗"（**还没执行**）。
-**必做**：先跑 Pre-Trade-Checklist 5 项 gate（① Macro 红灯数 ② 板块强度 vs 5 天前 ③ thesis KOL 是否仍多 ④ Risk Budget 红线 ⑤ 决策模式归纳 + 反向 prior 5 问）。每项给 🟢🟡🔴 + 建议。
+**必做**：先跑 Pre-Trade-Checklist 5 项 gate（① Macro 红灯数——现场按 Step 10.8 第 4 条取数，不用上次的旧值 ② 板块强度 vs 5 天前 ③ thesis KOL 是否仍多 ④ Risk Budget 红线 ⑤ 决策模式归纳 + 反向 prior 5 问）。每项给 🟢🟡🔴 + 建议。
 **绝不允许**跳过 checklist 直接给"加仓 X 股"建议。**允许**列完整状态后让用户自己决定；用户在 🔴 下仍执行 → 记录到 Decisions-Journal。
 
 ## 用户仓位变动追踪

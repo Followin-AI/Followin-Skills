@@ -15,7 +15,7 @@ description: "Twitter 互动运营 — Outbound 抢热评换曝光 + Inbound 评
 ## 0. 直接触发时的自检（本 Skill 可不经 `twitter-ops` 调度器）
 
 ⚠️ 用户可能直接说「今天该跟谁互动」而不走调度器，那边的初始化闸门**不会执行**。
-开工前按 `config.md` §开工四检 逐条走一遍：
+开工前按 `twitter-ops/config.md`（下文简称 `config.md`）§开工四检 逐条走一遍：
 
 **① 账号锚定** = `ACCOUNT`（唯一权威，仍是占位符就停下来让用户填）
 **② 目录** = `STATE_DIR`，🔴 不得指向 `/tmp`（硬检查）

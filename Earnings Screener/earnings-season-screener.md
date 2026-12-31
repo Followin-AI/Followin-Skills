@@ -67,7 +67,7 @@ args: days, top, watchlist
 
 ## 执行流水线（5 步）
 
-### Step 1 — 发现（三条腿并行）
+### Step 1 — 发现（两条腿并行）
 
 **腿①：财报日历（1 额度）——已发布财报的直接名单**
 
@@ -83,16 +83,7 @@ metrics(query="earnings calendar", asset_type="tradfi",
 - ⚠️ **这条腿实际只覆盖窗口最早的一两天**（见调用约定里的排序一条）。2026-10-08 实测 `days=7`：两页 100 行只走到 10-05 的 "B…"，10-06~10-08 发财报的 STZ、LW、RPM、APLD、LEVI、PEP 一只都没出现。**记下末行的 `date` 和 `symbol`，输出里写"日历腿覆盖 [date_from]~[末行日期]（末行当天只到 [末行代码]）"**——末行那天只盖住字母序靠前的一段，不能算覆盖完整（同日复跑：第 2 页末行是 10-05 的 "CORO.L"）。之后的日子全靠新闻腿。返回还可能带 `status:"partial"`（候选上限），中小盘会漏。
 - **淡季判定（按日期）**：运行当天落在 1 / 4 / 7 / 10 月的 1–10 日（财报季刚开头，大公司还没发），或落在 3 / 6 / 9 / 12 月（上一季财报季已结束），判为淡季，输出顶部加一行"本周处于财报淡季"；其余时间按旺季处理。窗口内已发财报、代码合规的公司数（日历腿 + 新闻腿去重，市值不限）只作辅助说明，写"已知至少 N 家"，**不再作判据**——日历腿只盖住一两天，这个数只是下限（2026-10-08 实测按计数得 14 家，漏掉的 STZ、LW、RPM 补上就有 17 家，判淡季与否全看哪几页被翻到）。
 
-**腿②：成交活跃榜（1 额度）——今天在动的票**
-
-```
-metrics(query="most active stocks", asset_type="tradfi", limit=30)
-```
-返回行只有 symbol / name / price / change / changesPercentage。剔除基金类（ETF、杠杆和反向产品）：`name` 匹配 `\bETFs?\b|\bETNs?\b|ProShares|Direxion|Leverage Shares|GraniteShares|Tradr|Defiance|T-Rex|MicroSectors|iPath|SPDR|iShares|Vanguard|Invesco (QQQ|DB)|Grayscale|Teucrium|\b(Bitcoin|Ether(eum)?|Crypto|Gold|Silver|Platinum|Palladium|Oil|Gas|Gasoline|Agriculture|Commodity|Index) (Funds?|Trust|Shares)\b`（不区分大小写）即剔，再加代码黑名单 `QQQ|SPY|IWM|DIA|SOXX`。口径与 `Community Skill/c1` 的 2026-10-08 定稿一致：按发行商名接住名字里不带 ETF 的杠杆 / 反向产品（TQQQ 叫 ProShares UltraPro QQQ，RWM 叫 ProShares - Short Russell2000）；**不再单独用 `Ultra|Bull|Bear|Daily|Short|Inverse|Trust` 判**——会误杀 Ultra Clean、Daily Journal、Northern Trust 这类正常公司。2026-10-08 活跃榜 30 行用新正则剔掉的 11 只与旧正则相同（SOXS、SOXL、BKLC、KORU、PLTD、TQQQ、IBIT、SQQQ、BITO、TSLL、EWZ），无误杀。
-**不要用股价做过滤**（GRAB 股价 3 美元、市值 120 亿美元以上）。仙股交给 Step 2 的市值闸。
-这条腿是当日快照，回答的是"今天哪些票在异动"，不覆盖整个窗口。**活跃榜的票只有同时出现在日历腿或新闻腿（说明刚发了财报）时才送 Step 2**——实测 18 只活跃票花了 4 次调用，0 只在窗口内发过财报。其余的不送验，只在输出里提一句当日异动。
-
-**腿③：新闻反向捞（0 额度）——日历漏掉的票**
+**腿②：新闻反向捞（0 额度）——日历漏掉的票**
 
 ```
 news(query="record quarterly revenue results", sources=["media"], time_range="<days>d", limit=10)
@@ -106,7 +97,7 @@ news(query="earnings beat raised guidance", time_range="<days>d", limit=10)
 - 命中率波动很大，只用它补名单，不拿命中数做任何阈值。
 - **这条腿默认按时间倒序，只盖住最近几个小时**：2026-10-08 美东上午实测，第一条 10 篇媒体稿全在 3.4 小时内。记下两条返回里**媒体稿**最早一条的 `published_ts`，输出里写"新闻腿覆盖 [最早时间]~现在"；第二条社交桶的稿子能回溯得更早，不算覆盖起点。日历末行到这个时间之间是两条腿都没盖住的空档（同日 10-06 发财报的 STZ、LW、RPM 都落在空档里，没进候选池），如实写进数据缺口。改用 `sort_by="relevance"` 能铺开到整个窗口，但同日实测第一条改相关度排序只带出日历腿已有的 ACN、PEP 和窗口外的 MU，另试 "quarterly results revenue estimates shares" 也只多出 APLD，STZ、LW、RPM 仍不在，所以不改。
 
-三条腿取并集去重 → 候选池，记录每只票的来源（日历 / 活跃榜 / 新闻，可多选）。日历腿里营收 surprise 已经 < +2% 的，直接淘汰，不必送 Step 2。
+两条腿取并集去重 → 候选池，记录每只票的来源（日历 / 新闻，可多选）。**不要用股价做过滤**（GRAB 股价 3 美元、市值 120 亿美元以上），仙股交给 Step 2 的市值闸。日历腿里营收 surprise 已经 < +2% 的，直接淘汰，不必送 Step 2。
 
 ---
 
@@ -122,7 +113,7 @@ metrics(keywords=[<T1>…<T5>], categories=["market","fundamentals"], asset_type
 | `market.snapshot[].marketCap` / `change` / `previousClose` | 市值；当日涨跌 = `change ÷ previousClose × 100`（`change` 是美元变动量）|
 | `fundamentals.concise[].fiscal_quarters[0].earnings_surprise` | `actual_revenue` / `estimated_revenue` / `revenue_surprise_pct` / `actual_eps` / `estimated_eps` / `eps_surprise_pct` / **`report_date`** |
 | `…fiscal_quarters[0].financial_statement` | 财报口径的 `epsDiluted`（GAAP 稀释，口径核对用这个，不用基本 EPS `eps`）/ `netIncome` / `period_end` |
-| `…profile_block.isEtf` | 为 `true` 的直接剔除（名称正则漏掉的 ETF 在这里兜底）|
+| `…profile_block.isEtf` | 为 `true` 的直接剔除（新闻里抽出来的 ETF 在这里剔）|
 | `…profile_block.exchange` | 为 `"OTC"` 的直接剔除（日历正则漏掉的 OTC 外国股在这里兜底；2026-10-08 实测 SOIEF）|
 | `…next_earnings_estimate.date` | 下次财报日（前瞻板块用）|
 
@@ -248,7 +239,7 @@ metrics(query="earnings calendar", asset_type="tradfi",
 
 按下方口径打分排序。业绩闸分数在 Step 2 已算出，直接沿用。
 
-**成本参考**：日历 1~2 + 活跃榜 1 + 新闻 0 + 取数 ⌈候选数 ÷ 5⌉ + watchlist ⌈只数 ÷ 5⌉（前瞻日历、深扫来源 B 默认不跑；来源 B 只在 Step 3 写的条件下每只 1——来源 A 拿不到实录、**并且**还要靠它判断"已发但实录未上网"；基本面块 / 日历行已确认这季在窗口内发布的不跑）。WebSearch 另计：新闻取不到预期值的票各 1 次，深扫每只 ≤1 次。上下文的大头是 Step 3 的网页原文，候选多时建议独立会话跑。
+**成本参考**：日历 1~2 + 新闻 0 + 取数 ⌈候选数 ÷ 5⌉ + watchlist ⌈只数 ÷ 5⌉（前瞻日历、深扫来源 B 默认不跑；来源 B 只在 Step 3 写的条件下每只 1——来源 A 拿不到实录、**并且**还要靠它判断"已发但实录未上网"；基本面块 / 日历行已确认这季在窗口内发布的不跑）。WebSearch 另计：新闻取不到预期值的票各 1 次，深扫每只 ≤1 次。上下文的大头是 Step 3 的网页原文，候选多时建议独立会话跑。
 
 ---
 
@@ -329,7 +320,7 @@ Step 2 淘汰的不进明细；其中**窗口内已发财报、只是业绩闸�
 
 [淡季时] ⚠️ 本周处于财报淡季（按日期判定），窗口内已知至少 [n] 家发布财报。
 
-候选池：日历 [a] + 活跃榜 [b] + 新闻 [c]，去重后 **[X] 个送验**
+候选池：日历 [a] + 新闻 [b]，去重后 **[X] 个送验**
 → 取到数据 [X'] → 窗口内已发财报 [W] → 过硬闸 [Y] → 深扫 [min(Y, top)]
 
 ### 终榜（只列 🎯；没有就写"本轮无 🎯（窗口内已发财报 [W] 家）"）
@@ -339,7 +330,7 @@ Step 2 淘汰的不进明细；其中**窗口内已发财报、只是业绩闸�
 ### 🎯 [TICKER] — [公司名]（总分 XX）
 
 **业绩**：营收 $XXB（+X.X% vs 预期）｜EPS $X.XX（+X.X%）[调整后口径 / GAAP 为亏损 / 口径未核对]
-**来源**：日历 / 活跃榜 / 新闻 ｜ **市值**：$XXB ｜ **财报日**：[date] ｜ **数据取自**：基本面块 / 财报日历行 / 新闻 + 网页预期值
+**来源**：日历 / 新闻 ｜ **市值**：$XXB ｜ **财报日**：[date] ｜ **数据取自**：基本面块 / 财报日历行 / 新闻 + 网页预期值
 
 **关键词命中（[n]/7 类，来源：实录 / 新闻稿 / 新闻引语）**：
 - **[类别]**：「[原文摘录]」— [发言人]（[主动陈述 / 问答确认]）
@@ -366,7 +357,6 @@ Step 2 淘汰的不进明细；其中**窗口内已发财报、只是业绩闸�
 ### 数据缺口
 - 财报日历腿只覆盖 [date_from]~[末行日期]（末行当天只到 [末行代码]），之后的日子靠新闻腿补（单页按日期从早到晚、同日按字母序排，见调用约定）
 - 新闻腿按时间倒序，只覆盖 [最早一条媒体稿的时间]~现在；[末行日期]~[该时间] 之间两条腿都没盖住
-- 活跃榜为**当日快照**，非 [N] 天全窗口
 - 取不到数据的 ticker：[列出]
 - 基本面块未更新、改用日历行 / 新闻 / 网页预期值的：[列出]
 - 窗口外淘汰的：[列出]
