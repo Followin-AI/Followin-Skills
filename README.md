@@ -212,8 +212,8 @@ and reading five reports for it costs you an afternoon.
 Credits: ① usually 3–12, ② 1–10, ③ 1–4, ④ 1–5. Running all four costs the same as ①, and follow-up questions reuse what was already pulled. Install:
 
 ```bash
-cp "Research Reader/r0_coverage-radar.md" ~/.claude/commands/
-cp -R "Research Reader/research-desk" ~/.claude/skills/
+mkdir -p ~/.claude/commands && cp "Research Reader/r0_coverage-radar.md" ~/.claude/commands/
+mkdir -p ~/.claude/skills && cp -R "Research Reader/research-desk" ~/.claude/skills/
 ```
 
 ⚠️ **research-desk won't pick stocks for you** — it needs a ticker to start. Not sure which one? Run r0 first, or use the Earnings Screener or the Divergence Scan.

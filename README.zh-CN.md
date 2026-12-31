@@ -203,8 +203,8 @@ cp -R "Crypto Watchlist Tracker/crypto-watchlist-tracker" ~/.codex/skills/
 额度：①通常 3–12，②1–10，③1–4，④1–5；全跑和①一样多，接着问另一段会复用已取的数。安装：
 
 ```bash
-cp "Research Reader/r0_coverage-radar.md" ~/.claude/commands/
-cp -R "Research Reader/research-desk" ~/.claude/skills/
+mkdir -p ~/.claude/commands && cp "Research Reader/r0_coverage-radar.md" ~/.claude/commands/
+mkdir -p ~/.claude/skills && cp -R "Research Reader/research-desk" ~/.claude/skills/
 ```
 
 ⚠️ **research-desk 不帮你选股**——得先点名一只票才开工。不知道看哪只，先跑 r0，或用财报季扫描、背离扫描。

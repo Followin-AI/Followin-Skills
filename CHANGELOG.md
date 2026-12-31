@@ -5,6 +5,15 @@ All notable changes to Followin Skills are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Entries are dated; the 1.x version numbers below the fold belonged to the retired npm package.
 
+## 2026-12-31 — 复查后再修 6 处
+
+- **研报台·目标价币种**：欧元这类和美元数量级相近的目标价，以前会直接和美元现价比，不报警（实测 ASML：+57.5% 被算成 +49.1%）。现在按目标价自带的币种判断：币种不同就分开列、不比涨幅，非美元的印出币种。非美股代码只认返回自带的快照，不用传入的现价和全街目标价——接口没有本地代码的全街目标价（实测 0700.HK / ASML.AS / 2330.TW 都没有），手上有的只会是美元数。
+- **内部人·行权后卖出**：分几天卖的按先后扣，同一批行权股数不再重复抵用。
+- **议员交易**：只有 `assetType` 为 Stock 的算买卖股票，公司债、期权另列（实测 AVGO 有一笔议员买入其实是公司债）。以上两条母本和 `desk.py` 一起改，01 的分析师人设、c4 同步。
+- **盘前追踪·定时模板**：补上正文已有、模板漏掉的内部人规则——行权股数按合计的一半算、卖出日离起点不到 3 天写「无法判断」、多人同价买入写「疑似持股计划」、联合申报先合并。
+- **01**：删掉和共用口径冲突的旧句（「持股减少量大于申报行股数时写持股变化」）。
+- **安装**：研报台的安装命令先建文件夹。以前没有 `~/.claude/skills` 时，`research-desk` 会装错位置，而且不报错。
+
 ## 2026-12-30 — 第二批、第三批：小脚本算数，合并重复的 Skill
 
 **合并**

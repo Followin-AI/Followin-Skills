@@ -40,11 +40,11 @@
 MCP 已接通的前提下：
 
 ```bash
-cp "Research Reader/r0_coverage-radar.md" ~/.claude/commands/
+mkdir -p ~/.claude/commands && cp "Research Reader/r0_coverage-radar.md" ~/.claude/commands/
 ```
 
 ```bash
-cp -R "Research Reader/research-desk" ~/.claude/skills/
+mkdir -p ~/.claude/skills && cp -R "Research Reader/research-desk" ~/.claude/skills/
 ```
 
 以前装过 r1–r4 的，把 `~/.claude/commands/` 里的 `r1_`～`r4_` 四个文件删掉，免得两套规则打架。

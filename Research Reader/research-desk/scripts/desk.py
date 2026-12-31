@@ -48,6 +48,22 @@ ERRATUM = re.compile(r'erratum|correction', re.I)
 def tp(c, k='new'):
     v = (c.get('matched_asset_target_price') or {}).get(k)
     return v if isinstance(v, (int, float)) and v > 0 else None
+# 目标价带着自己的币种，快照是本代码的报价币种；两边不同就不比
+HOME = {s: k for k, ss in {'EUR': 'AS PA DE F MI MC BR HE LS VI IR', 'GBp': 'L', 'CHF': 'SW', 'SEK': 'ST', 'DKK': 'CO', 'NOK': 'OL', 'TWD': 'TW TWO', 'JPY': 'T',
+        'HKD': 'HK', 'KRW': 'KS KQ', 'CNY': 'SS SZ', 'CAD': 'TO V', 'AUD': 'AX', 'INR': 'NS BO', 'SGD': 'SI'}.items() for s in ss.split()}
+ALIAS = {'NT$': 'TWD', 'HK$': 'HKD', 'US$': 'USD', 'RMB': 'CNY', 'CNH': 'CNY', 'GBX': 'GBp', '€': 'EUR', '£': 'GBP', '₩': 'KRW'}
+def home(t):
+    """代码的报价币种：没有后缀、或 BRK.B 这种股份类别是美元；认不出的后缀返回 None"""
+    x = t.rsplit('.', 1)[1] if '.' in t else ''
+    return HOME.get(x) or ('USD' if x in ('', 'A', 'B', 'C') else None)
+def ccy(c):
+    """目标价的币种：先信 currency 字段，没有再从原文认，都没有返回 None"""
+    t = c.get('matched_asset_target_price') or {}; k = str(t.get('currency') or '').strip()
+    if not k:
+        m = re.search('|'.join(map(re.escape, [*ALIAS, *sorted({*HOME.values(), 'USD', 'GBP'})])), str(t.get('text') or '')); k = m[0] if m else ''
+    return ALIAS.get(k, k) or None
+def unit(k): return '' if k == 'USD' else f' {k}' if k else '（币种未标）'
+def money(c): return num(tp(c)) + unit(ccy(c))
 def richness(c): return sum(v for v in (c.get('detail_sections') or {}).values() if isinstance(v, int))
 
 def collect(paths, ticker):
@@ -83,7 +99,7 @@ def merge_same_day(subs):
     for (i, d), cs in g.items():
         if len(cs) == 1: out.append(cs[0]); continue
         priced = [c for c in cs if tp(c)]
-        if not priced:
+        if not priced or len({ccy(c) for c in priced} - {None}) > 1:       # 同日两版币种不同：不是改价，各留各的
             out.extend(cs); continue
         err = [c for c in priced if ERRATUM.search(c.get('report_title') or '')]
         vals = {tp(c) for c in priced}
@@ -96,7 +112,7 @@ def merge_same_day(subs):
         out.append(keep)
         for c in cs:
             if c is keep: continue
-            if tp(c): notes.append(f'{i} {d}《{cut(c.get("report_title"),60)}》TP {num(tp(c))} → 并入同日《{cut(keep.get("report_title"),60)}》')
+            if tp(c): notes.append(f'{i} {d}《{cut(c.get("report_title"),60)}》TP {money(c)} → 并入同日《{cut(keep.get("report_title"),60)}》')
             else: out.append(c)
     return out, notes
 
@@ -288,7 +304,7 @@ def cards_cmd(a):
     P(f'翻页：最旧 {oldest}，{"还有下一页" if more else "已到尽头"}；印证窗口起点 {start}（{why}）→ {"窗口已翻满" if not more or (D(oldest) and D(oldest) < start) else "窗口没翻满，家数是下界"}')
     if more: P(f'下一页 cursor={pages[-1][3]}')
     if any(b != T for b in blocks): P(f'另有别的代码的块，已忽略：{sorted(set(b for b in blocks if b != T))}')
-    if snap: P(f"快照：{snap.get('price')}，昨收 {snap.get('previousClose')}，52 周 {snap.get('yearLow')}~{snap.get('yearHigh')}，{snap.get('as_of')}")
+    if snap: P(f"快照：{snap.get('price')}{unit(home(T))}，昨收 {snap.get('previousClose')}，52 周 {snap.get('yearLow')}~{snap.get('yearHigh')}，{snap.get('as_of')}")
     if subs:
         gap = (today - D(max(c['report_date'] for c in subs))).days
         if gap > 21: P(f'⚠️ 最新专题距今 {gap} 天')
@@ -315,24 +331,30 @@ def readout(a, today, earn, start, subs, mens, snap):
     latest = {}
     for c in use:
         if tp(c) and c['_i'] not in latest: latest[c['_i']] = c
-    here = (snap or {}).get('price'); price = a.price or here
+    here = (snap or {}).get('price'); price = a.price or here; hc = home(a.ticker)
     cons = [float(x) for x in a.consensus.split(',')] if a.consensus else None
-    if a.price and here and not .5 <= a.price / here <= 2:
+    if hc != 'USD' and (a.price or cons):                                 # 接口不给非美股代码的全街目标价，手上有的只会是美股 / ADR 那边的美元数
+        P(f'⚠️ {a.ticker} 不是美元报价，传入的现价 / 全街目标价按美元数处理，不用；现价只认返回自带的快照'); price, cons = here, None
+    elif a.price and here and not .5 <= a.price / here <= 2:
         P(f'⚠️ 传入的现价 {a.price:g} 和本代码快照 {here:g} 对不上，多半是另一个上市地的币种：现价改用快照，全街目标价不比'); price, cons = here, None
-    vals = [(i, v) for i, c in latest.items() for v in (c.get('_both') or [tp(c)])]
-    cur = {(c.get('matched_asset_target_price') or {}).get('currency') for c in latest.values()}
-    if len(cur) > 1: P(f'⚠️ 目标价币种不一：{cur}，下面的区间不能直接比')
-    n = len(latest)
-    if n >= 2:
-        xs = [v for _, v in vals]; r = max(xs) / min(xs)
-        P(f'有目标价 {n} 家：{num(min(xs))}–{num(max(xs))}，中位 {num(statistics.median(xs))}，最高/最低 {r:.2f} 倍{" 🚨 超过 1.8 倍" if r > 1.8 else ""}' + (f'；较现价 {price} {min(xs)/price-1:+.1%}~{max(xs)/price-1:+.1%}' if price else ''))
-    elif n == 1: P(f'单家候选：{vals[0][0]} {num(vals[0][1])}（离散比不适用）' + (f'，较现价 {vals[0][1]/price-1:+.1%}' if price else ''))
-    else: P('窗口内没有带目标价的专题报告' + ('；全部翻到的也没有专题 → 出简版卡' if not subs else ''))
-    if cons:
-        med, lo, hi = cons
-        lone = [i for i, v in vals if v > med * 1.3 and v >= hi * .95]
-        for i, v in vals: P(f'  {i} {num(v)}：较全街中位 {med:g} {v/med-1:+.1%}' + ('，⚠️ 孤儿' if i in lone else '') + ('，落在全街区间外，大概率已过时' if v < lo or v > hi else ''))
-        if len(lone) >= 2: P('  ≥2 家同时触发孤儿 → 判全街中位滞后，不是研报激进')
+    miss = [i for i, c in latest.items() if not ccy(c)]
+    if miss: P(f'⚠️ 目标价没标币种，按 {hc or "不明"} 算：{"、".join(miss)}')
+    groups = collections.OrderedDict()
+    for i, c in latest.items(): groups.setdefault(ccy(c) or hc, []).extend((i, v) for v in (c.get('_both') or [tp(c)]))
+    if len(groups) > 1: P(f'⚠️ 目标价币种不一（{"、".join(k or "不明" for k in groups)}），分开列，不混着比')
+    for k, vals in groups.items():
+        n = len({i for i, _ in vals}); xs = [v for _, v in vals]; same = bool(k) and k == hc; p = price if same else None
+        if n >= 2:
+            r = max(xs) / min(xs)
+            P(f'有目标价 {n} 家：{num(min(xs))}–{num(max(xs))}{unit(k)}，中位 {num(statistics.median(xs))}，最高/最低 {r:.2f} 倍{" 🚨 超过 1.8 倍" if r > 1.8 else ""}' + (f'；较现价 {p} {min(xs)/p-1:+.1%}~{max(xs)/p-1:+.1%}' if p else ''))
+        else: P(f'单家候选：{vals[0][0]} {num(vals[0][1])}{unit(k)}（离散比不适用）' + (f'，较现价 {vals[0][1]/p-1:+.1%}' if p else ''))
+        if not same: P(f'  目标价是 {k or "不明币种"}，{a.ticker} 按 {hc or "不明币种"} 报价：不算涨幅，也不和全街目标价比')
+        elif cons:
+            med, lo, hi = cons
+            lone = [i for i, v in vals if v > med * 1.3 and v >= hi * .95]
+            for i, v in vals: P(f'  {i} {num(v)}：较全街中位 {med:g} {v/med-1:+.1%}' + ('，⚠️ 孤儿' if i in lone else '') + ('，落在全街区间外，大概率已过时' if v < lo or v > hi else ''))
+            if len(lone) >= 2: P('  ≥2 家同时触发孤儿 → 判全街中位滞后，不是研报激进')
+    if not groups: P('窗口内没有带目标价的专题报告' + ('；全部翻到的也没有专题 → 出简版卡' if not subs else ''))
     acts = {}
     for c in use:
         if c['_i'] not in acts and (c.get('stance_normalized') or c.get('rating_action')): acts[c['_i']] = action(c.get('rating_action'))
@@ -342,9 +364,9 @@ def readout(a, today, earn, start, subs, mens, snap):
         own = next((r for r in rv.get('by_name') or [] if r.get('ticker') == t.get('security')), {})
         o = t.get('old') or own.get('old_target_price')
         prev = next((x for x in kept if x['_i'] == c['_i'] and x['report_date'] < c['report_date'] and tp(x)), None) if tp(c) and not o else None
-        chg = f'{num(o)}→{num(tp(c))} ({tp(c)/o-1:+.1%})' if tp(c) and o else (num(tp(c)) if tp(c) else '无目标价')
-        if prev: chg += f'（跨篇推算：该行 {prev["report_date"]} 是 {num(tp(prev))}）'
-        if c.get('_both'): chg = ' / '.join(num(v) for v in c['_both']) + '（同日两版，算 1 家）'
+        chg = f'{num(o)}→{money(c)} ({tp(c)/o-1:+.1%})' if tp(c) and o else (money(c) if tp(c) else '无目标价')
+        if prev: chg += f'（跨篇推算：该行 {prev["report_date"]} 是 {money(prev)}）'
+        if c.get('_both'): chg = ' / '.join(num(v) for v in c['_both']) + unit(ccy(c)) + '（同日两版，算 1 家）'
         lc = [f"{x.get('action')}:{x.get('list')}" for x in rv.get('list_changes') or []]
         return f"- {c['_i']} {c['report_date']}《{cut(c.get('report_title'), 90)}》TP {chg}｜{c.get('stance_normalized') or '无评级'}｜{cut(c.get('rating_action'), 80) or '动作未写'}{'｜名单 ' + '; '.join(lc) if lc else ''}{'｜⚠️ 财报前研究' if pre(c) else ''}"
     for c in win:
@@ -370,7 +392,7 @@ def audit(subs, mens):
         return ' '.join(f"{k} {len(d.get(k) or [])}/{s.get(k, '?')}" for k in ('caveats', 'key_points', 'data_points', 'risks'))
     for c in subs:
         d = c.get('detail') or {}; e = d.get('estimates') or {}; k = c.get('key_caveat')
-        P(f"- {c['_i']} {c['report_date']}《{cut(c.get('report_title'), 90)}》TP {num(tp(c)) if tp(c) else '无'}（该行旧价 {num(tp(c, 'old')) if tp(c, 'old') else '无'}）")
+        P(f"- {c['_i']} {c['report_date']}《{cut(c.get('report_title'), 90)}》TP {money(c) if tp(c) else '无'}（该行旧价 {num(tp(c, 'old')) if tp(c, 'old') else '无'}）")
         P(f"    caveat：{cut(k, 600) if k else '未返回'}{' 〔疑似抽取备注，不计分〕' if k and PROC.search(k) else ''}")
         P(f"    novelty：{cut(c.get('novelty'), 300)}")
         P(f"    对共识：{cut(c.get('consensus_diff'), 300) or '未返回'}｜估值与调整：{cut(e.get('adjustments'), 300) or '未返回'}")
@@ -475,7 +497,7 @@ def chain(today, cards, mens, SELF):
         for c, why in own:
             mv = next((r for r in (c.get('revision_summary') or {}).get('by_name') or [] if r.get('ticker') in SELF and r.get('new_target_price')), {})
             was = f"，旧价 {num(mv['old_target_price'])}（{'没变' if mv['old_target_price'] == mv['new_target_price'] else '改价'}）" if mv.get('old_target_price') else ''
-            P(f"- {c['_i']} {c['report_date']} {(c.get('mention_context') or {}).get('mention_rating') or c.get('rating_current') or ''} {num(tp(c)) if tp(c) else ''}{was}（{why}）《{cut(c.get('report_title'), 60)}》")
+            P(f"- {c['_i']} {c['report_date']} {(c.get('mention_context') or {}).get('mention_rating') or c.get('rating_current') or ''} {money(c) if tp(c) else ''}{was}（{why}）《{cut(c.get('report_title'), 60)}》")
 
 def rough(v): return f'{v/1e8:.1f} 亿美元' if v >= 1e8 else f'{v/1e4:,.0f} 万美元' if v >= 1e4 else f'{v:,.0f} 美元'
 def signal_cmd(a):
@@ -517,11 +539,17 @@ def signal_cmd(a):
             if len(s) >= 3: P(f'疑似持股计划：{d} 有 {len(s)} 人以同一价格 {p:g} 买入，不当看多证据，和其余买入分开写')
         sell = [x for x in co if x['transactionType'] == 'S-Sale']; sus, same, cutoff = set(), set(), set()
         boss = lambda x: 'officer' in (x.get('typeOfOwner') or '').lower()
+        covered = set()                                                   # 卖出能被行权股数盖住的（日期, 人）；按先后扣，前面卖掉的部分不能再抵后面的
+        for p in {pid(x) for x in sell}:
+            mine = [x for x in sell if pid(x) == p]; who = set().union(*(x['_who'] for x in mine))
+            lots = [[td(y), f(y.get('securitiesTransacted')) / 2] for y in form if pid(y) in who and (y.get('transactionType') or '-')[0] == 'M' and y.get('include_in_effective') is not False]     # 同一笔行权占两行（衍生品腿＋普通股腿）
+            for d in sorted({td(x) for x in mine}):
+                left = sum(f(x.get('securitiesTransacted')) for x in mine if td(x) == d)
+                use = sorted(l for l in lots if 0 <= (d - l[0]).days <= (4 if d.weekday() < 2 else 2))
+                if 0 < left <= sum(l[1] for l in use) * 1.01: covered.add((d, p))
+                for l in use: q = min(l[1], left); l[1] -= q; left -= q
         for x in sell:
-            gap = lambda y: 0 <= (td(x) - td(y)).days <= (4 if td(x).weekday() < 2 else 2)
-            got = sum(f(y.get('securitiesTransacted')) for y in form if pid(y) in x['_who'] and (y.get('transactionType') or '-')[0] == 'M' and gap(y)) / 2     # 同一笔行权占两行（衍生品腿＋普通股腿）
-            out_ = sum(f(y.get('securitiesTransacted')) for y in sell if pid(y) == pid(x) and td(y) == td(x))
-            near = 0 < out_ <= got * 1.01
+            near = (td(x), pid(x)) in covered
             twin = any(pid(y) != pid(x) and td(y) == td(x) and boss(x) and boss(y) and f(x.get('price')) and f(x.get('price')) == f(y.get('price')) for y in sell)
             if near or twin: sus.add((td(x), pid(x)))
             elif len(rows) >= 50 and first > lo and (td(x) - first).days < 3: cutoff.add((td(x), pid(x)))
@@ -538,9 +566,11 @@ def signal_cmd(a):
         for x in rows:
             if x.get('formType') or not (x.get('office') or x.get('lastName')) or not td(x) or td(x) < lo: continue
             side = '买' if 'urchase' in (x.get('type') or '') else '卖' if 'ale' in (x.get('type') or '') else x.get('type')
-            cg.setdefault((x.get('office') or f"{x.get('firstName')} {x.get('lastName')}", x.get('transactionDate'), side), x)
-        P(f"议员（近 90 天交易日）：{len({k[0] for k in cg})} 人 {len(cg)} 笔，买 {sum(k[2] == '买' for k in cg)} / 卖 {sum(k[2] == '卖' for k in cg)}")
-        for (n, d, s), x in cg.items(): P(f"- {n} {d} {s} {x.get('amount')}（披露 {x.get('disclosureDate')}）")
+            cg.setdefault((x.get('office') or f"{x.get('firstName')} {x.get('lastName')}", x.get('transactionDate'), side, x.get('assetType') or '类型没写'), x)
+        kind = lambda t: {'Stock': '', '类型没写': '（资产类型没写，先当股票）', 'Corporate Bond': '公司债', 'Stock Option': '期权（返回里没写看涨还是看跌）', 'Other': '其他资产'}.get(t, t)
+        st = [k for k in cg if k[3] in ('Stock', '类型没写')]; rest = collections.Counter(kind(k[3]).split('（')[0] for k in cg if k not in st)
+        P(f"议员（近 90 天交易日）：股票 {len({k[0] for k in st})} 人 {len(st)} 笔，买 {sum(k[2] == '买' for k in st)} / 卖 {sum(k[2] == '卖' for k in st)}" + (f"；另有{'、'.join(f'{t} {n} 笔' for t, n in rest.items())}，不算买卖股票" if rest else ''))
+        for (n, d, s, t), x in cg.items(): P(f"- {n} {d} {s}{kind(t)} {x.get('amount')}（披露 {x.get('disclosureDate')}）")
     kc = r.get('kol_call') or []; u = {}
     for x in kc: u.setdefault(x.get('source_url'), x)
     P(f'## 喊单（{len(kc)} 行 → {len(u)} 帖）')

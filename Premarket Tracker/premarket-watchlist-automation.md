@@ -76,9 +76,9 @@ claude mcp add --scope user --transport http followin https://mcp.followin.io/v2
 - **起点写实际的**：返回按交易日倒序、满 50 行截断（2026-12-31 核 14 份返回，全部如此），所以公司内部人行里最早的 `transactionDate` 记为 X。X 晚于 90 天前就写「X 以来」，否则写「近 90 天」；「没有买入」也只对这段成立。
 - **不写精确股数**：只写谁、买还是卖、几个交易日、大概金额量级（写「至少约」），不按行数写「N 笔」，不拿前后两份申报的持股差推算。
 - **联合申报先合并**：夫妻或关联实体会把同一笔各报一次；交易日、股数、价格、申报后持股四项都相同的行算一笔，再往下判。
-- **疑似代扣单独说**：满足任一条写「疑似代扣 / 行权」，不当看空证据：① 同一人卖出当天或前 2 个交易日内（中间的周末假日也算）有行权 / 归属行（M 开头），且卖出股数不超过行权股数（同一笔行权通常占两行，按 M 行合计的一半算）；② 两位高管同一天的成交价完全相同。只有扣税行（F 开头）不算——税已经用股票抵掉，之后再卖就是主动卖；同一天卖、价格只是相近的也不算，写「同日多人卖出，原因不明」。卖出日离 X 不到 3 天的，行权行可能刚好被截掉，写「无法判断是否行权后卖出」。
+- **疑似代扣单独说**：满足任一条写「疑似代扣 / 行权」，不当看空证据：① 同一人卖出当天或前 2 个交易日内（中间的周末假日也算）有行权 / 归属行（M 开头），且卖出股数不超过行权股数（同一笔行权通常占两行，按 M 行合计的一半算；分几天卖的按先后扣，前面卖掉的部分不能再抵后面的）；② 两位高管同一天的成交价完全相同。只有扣税行（F 开头）不算——税已经用股票抵掉，之后再卖就是主动卖；同一天卖、价格只是相近的也不算，写「同日多人卖出，原因不明」。卖出日离 X 不到 3 天的，行权行可能刚好被截掉，写「无法判断是否行权后卖出」。
 - **统一买入单独说**：同一天 ≥3 人以同一价格买入，写「疑似持股计划」，不当看多证据（2026-12-31 实测 TSM：一天 30 人同价，每人几十股）。
-- **议员另起一句**：没有 `formType`、有 `disclosureDate` 的行是国会议员（`_chamber` 字段时有时无，不能靠它认），方向看 `type`（Purchase / Sale 开头），金额只有区间，写「X 日交易、Y 日披露」；先核对 `assetDescription` 是本公司。
+- **议员另起一句**：没有 `formType`、有 `disclosureDate` 的行是国会议员（`_chamber` 字段时有时无，不能靠它认），方向看 `type`（Purchase / Sale 开头），金额只有区间，写「X 日交易、Y 日披露」；先核对 `assetDescription` 是本公司，再看 `assetType`：只有 `Stock` 算买卖股票；公司债（Corporate Bond）、期权（Stock Option，返回里没写看涨还是看跌）另外写明，不计入买卖笔数。
 - 只有议员行、一条 Form 4 都没有，多半是外国发行人，写「外国发行人无 Form 4」；有 Form 4 但没有主动买卖，写「<上面定的时段>无主动买卖申报」。
 - 写到卖出结论时带一句「内部人数据有缺行，仅供参考」（N-187）。
 <!-- /母本:内部人 -->
@@ -165,6 +165,8 @@ claude mcp add --scope user --transport http followin https://mcp.followin.io/v2
 
 ## 自动化提示词模板
 
+<!-- 维护：模板要能单独贴出去用，里面的内部人、议员三行是上面母本的精简版；母本改了，这里要一起手改 -->
+
 ```text
 使用 Followin MCP 作为主要数据源，监控美股自选股：{WATCHLIST}。
 
@@ -184,7 +186,10 @@ claude mcp add --scope user --transport http followin https://mcp.followin.io/v2
 - 行情用 verbosity="detail"。盘前价 = extendedHoursQuote 的 (bid+ask)/2，对快照 price 自算涨跌；取不到时价格写"最近收盘"、盘前涨跌写"盘前无报价"，不用新闻百分比顶替，这类票不按涨跌幅判异动、不参与按涨跌排序（快照自带的涨跌是上一交易日的）；带 _quote_session="regular_inactive"、或 as_of 不在今天美东 9:30–16:00 内的价格一律标"最近收盘"。
 - 价格、涨跌、成交量只读 market.snapshot，不读 fundamentals.profile_block。快照 change 是美元变动量；日线 change / changePercent 是收盘对开盘。当日涨跌用快照 price 对 previousClose 自算；多日涨跌用相邻两天 close 自算，美东 9:30–16:00 运行时剔除日期为今天的未收盘 K 线（16:00 后这根已收盘，照用）；历史日线显式传 limit。
 - 量比：metrics 传 interval="1hour"、limit=340（每天 16 根含延长时段，时间戳为美东），只用已走完的小时线；盘中从 09:00 那根起算，盘前从 04:00 起算，16:00 后到次日 04:00 前运行取当天 09:00–16:00 八根（16:00 那根含收盘竞价），与前 20 日同几根的均值比；缺的小时线按 0 计。16:00 后运行的报告标"收盘后快照"。
-- 喊单用 signal(keywords=[≤5 个], categories=["kol_call"], limit=50)，不带 time_range；不拉 13F；喊单按 symbol 筛、按 source_url 去重，<10 帖不称共识。内部人每只个股单独查一次 signal(keywords=["<TICKER>"], categories=["insider_trading"], limit=50)，ETF 不查，不翻页、不带 time_range；只认 Form 4 的 S-Sale / P-Purchase，按 transactionDate 留近 90 天，起点写公司内部人行里最早的 transactionDate（晚于 90 天前就写"X 以来"），不写精确股数；本人当天或前两个交易日内有行权行（M 开头）且卖出股数不超过行权股数、或两位高管同日成交价完全相同的写"疑似代扣"，只有扣税行（F）的不算，只是同日卖出的写"原因不明"；议员（没有 formType 的行）另起一句，按 disclosureDate 判新旧，核对 assetDescription 是本公司；只有议员行的写"外国发行人无 Form 4"；写到卖出结论时加一句"内部人数据有缺行，仅供参考"。
+- 喊单用 signal(keywords=[≤5 个], categories=["kol_call"], limit=50)，不带 time_range；不拉 13F；喊单按 symbol 筛、按 source_url 去重，<10 帖不称共识。
+- 内部人每只个股单独查一次 signal(keywords=["<TICKER>"], categories=["insider_trading"], limit=50)，ETF 不查，不翻页、不带 time_range；只认 Form 4（含 4/A）的 S-Sale / P-Purchase，include_in_effective 为 false 的不算，交易日、股数、价格、申报后持股都相同的行算一笔；按 transactionDate 留近 90 天，起点写公司内部人行里最早的 transactionDate（晚于 90 天前就写"X 以来"），不写精确股数。
+- 内部人卖出这样写：本人当天或前两个交易日内有行权行（M 开头）、且卖出股数不超过行权股数（按 M 行合计的一半算，分几天卖的按先后扣），或两位高管同日成交价完全相同的，写"疑似代扣"，不当看空证据，只有扣税行（F）的不算；卖出日离上面的起点不到 3 天的，行权行可能刚好被截掉，写"无法判断是否行权后卖出"；只是同日多人卖出的写"原因不明"。同一天 ≥3 人以同一价格买入的写"疑似持股计划"，不当看多证据。写到卖出结论时加一句"内部人数据有缺行，仅供参考"。
+- 议员（没有 formType 的行）另起一句，按 disclosureDate 判新旧，核对 assetDescription 是本公司，只有 assetType 为 Stock 的算买卖股票，公司债、期权另外写明；只有议员行的写"外国发行人无 Form 4"。
 - 新催化按事件日期判：24 小时内发布、但转述更早事件的稿子不算。
 - 基本面 fiscal_quarters 有多个元素时按 period_end / report_date 认季，不默认取 [0]。
 - 分析师评级调用传 limit=20（默认只回 10 行，事件日的行会被截掉）；核对新闻里的评级动作前先确认 20 行覆盖到事件日。
